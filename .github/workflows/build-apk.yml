@@ -29,12 +29,19 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Build library and sample
-        run: ./gradlew :viwoods-ink:assemble :sample:assembleDebug --stacktrace
+      - name: Build library, sample and agenda
+        run: ./gradlew :viwoods-ink:assemble :sample:assembleDebug :agenda:assembleDebug --stacktrace
 
       - name: Upload sample APK
         uses: actions/upload-artifact@v4
         with:
           name: sample-debug-apk
           path: sample/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload agenda APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: agenda-debug-apk
+          path: agenda/build/outputs/apk/debug/*.apk
           if-no-files-found: error

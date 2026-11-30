@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "ViwoodsInkSdkUnofficial"
 include(":viwoods-ink")
 include(":sample")
+include(":agenda")

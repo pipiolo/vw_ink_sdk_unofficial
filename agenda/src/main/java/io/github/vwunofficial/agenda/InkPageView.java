@@ -44,6 +44,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
         /** Se ha tocado un vinculo o hay que volver a otra hoja. */
         void onNavigate(PageRef target);
+
+        /** El lazo ha terminado: trazos seleccionados (lista vacia si no hay ninguno). */
+        void onLassoSelected(List<Stroke> selected);
+
+        /** Se ha tocado la casilla de una tarea del To Do. */
+        void onCompleteTask(long taskId);
     }
 
     private static final int DIRTY_PAD_PX = 24;
@@ -52,11 +58,13 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private final Object lock = new Object();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PageStore store;
+    private final TaskStore taskStore;
     private final Templates templates = new Templates();
     private final float tapSlop;
     private final float swipeMin;
     private final Paint bitmapPaint = new Paint(Paint.DITHER_FLAG);
     private final Paint penPaint = StrokeRenderer.newPenPaint();
+    private final Paint lassoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect dirty = new Rect();
     private final Rect fullRect = new Rect();
 
@@ -80,6 +88,17 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     // estado del trazo en curso (hilo de tinta, bajo lock)
     private StrokeBuilder current;
     private boolean strokeActive;
+    private boolean lassoMode;
+    private boolean lassoActive;
+    private StrokeBuilder lasso;
+    private Task[] todoTasks;
+    // lapiz: 0 escribir, 1 lazo, 2 borrar, 3 resaltar (se fija al empezar cada trazo)
+    private int penMode;
+    private int sideAction = 1;
+    private boolean erasing;
+    private float eraseX;
+    private float eraseY;
+    private volatile String penDiag = "Sin datos: toca la hoja con el l\u00e1piz";
     private float lastX;
     private float lastY;
 
@@ -127,12 +146,18 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     };
 
-    InkPageView(Context context, PageStore store) {
+    InkPageView(Context context, PageStore store, TaskStore taskStore) {
         super(context);
         this.store = store;
+        this.taskStore = taskStore;
         tapSlop = 10f * getResources().getDisplayMetrics().density;
         swipeMin = 80f * getResources().getDisplayMetrics().density;
         setBackgroundColor(Color.WHITE);
+        lassoPaint.setColor(Color.rgb(60, 60, 60));
+        lassoPaint.setStyle(Paint.Style.STROKE);
+        lassoPaint.setStrokeWidth(3f);
+        lassoPaint.setStrokeCap(Paint.Cap.ROUND);
+        lassoPaint.setStrokeJoin(Paint.Join.ROUND);
         controller = new ViwoodsInkController(
                 this,
                 this,
@@ -296,6 +321,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             return;
         }
         PageData pd = store.load(ref.key());
+        todoTasks = ref.kind == PageRef.Kind.TODO
+                ? TodoLayout.assign(ref.n, taskStore.pending(), occupancy()) : null;
         inkDays = (ref.kind == PageRef.Kind.YEAR || ref.kind == PageRef.Kind.MONTH)
                 ? store.daysWithInk() : Collections.<LocalDate>emptySet();
         synchronized (lock) {
@@ -379,7 +406,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             return;
         }
         hotspots = templates.draw(bitmapCanvas, bitmap.getWidth(), bitmap.getHeight(), ref,
-                navCtx, lastTodo, inkDays, checks);
+                navCtx, lastTodo, inkDays, checks, todoTasks);
         for (Stroke s : strokes) {
             StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
         }
@@ -408,6 +435,165 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    // ------------------------------------------------------------------ tareas y lazo
+
+    private TodoLayout.Occupancy occupancy() {
+        return new TodoLayout.Occupancy() {
+            @Override
+            public boolean[] rows(int sheet) {
+                return store.todoOccupancy(sheet);
+            }
+        };
+    }
+
+    /** Numero de hojas del To Do (las que tienen tareas o escritura, minimo 1). */
+    int todoSheetCount() {
+        return TodoLayout.sheetCount(taskStore.pending(), occupancy(), store.maxIndex("todo_"));
+    }
+
+    /** Si la hoja existe ya (con contenido, o repartida por el To Do). */
+    boolean sheetExists(PageRef p) {
+        return p.kind == PageRef.Kind.TODO ? p.n <= todoSheetCount() : store.exists(p.key());
+    }
+
+    /** Vuelve a leer y repintar la hoja actual (por ejemplo tras completar una tarea). */
+    void refreshPage() {
+        reload();
+    }
+
+    /** Activa o desactiva el lazo: con el lapiz se dibuja la curva en lugar de escribir. */
+    /** Accion del boton lateral del lapiz: 0 nada, 1 lazo, 2 borrar, 3 resaltar. */
+    void setSideAction(int a) {
+        synchronized (lock) {
+            sideAction = a;
+        }
+    }
+
+    String penDiagnostics() {
+        return penDiag;
+    }
+
+    void setLassoMode(boolean on) {
+        synchronized (lock) {
+            lassoMode = on;
+            lassoActive = false;
+            lasso = null;
+            strokeActive = false;
+            current = null;
+        }
+    }
+
+    private Rect lassoEvent(ViwoodsInkEvent e) {
+        if (e.actionType == ViwoodsInkAction.DOWN
+                || (e.actionType == ViwoodsInkAction.MOVE && !lassoActive)) {
+            lassoActive = true;
+            lasso = new StrokeBuilder();
+            lasso.add(e.x, e.y, e.pressure);
+            lastX = e.x;
+            lastY = e.y;
+            setDirty(e.x, e.y, e.x, e.y);
+        } else if (e.actionType == ViwoodsInkAction.MOVE) {
+            lasso.add(e.x, e.y, e.pressure);
+            bitmapCanvas.drawLine(lastX, lastY, e.x, e.y, lassoPaint);
+            setDirty(lastX, lastY, e.x, e.y);
+            lastX = e.x;
+            lastY = e.y;
+        } else if (e.isUpOrCancel()) {
+            if (lassoActive && lasso != null) {
+                final StrokeBuilder b = lasso;
+                b.add(e.x, e.y, e.pressure);
+                bitmapCanvas.drawLine(e.x, e.y, b.firstX(), b.firstY(), lassoPaint);
+                setDirty(e.x, e.y, b.firstX(), b.firstY());
+                lassoActive = false;
+                lasso = null;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        finishLasso(b);
+                    }
+                });
+            } else {
+                dirty.setEmpty();
+            }
+        } else {
+            dirty.setEmpty();
+        }
+        return dirty;
+    }
+
+    /** Borrador: quita los trazos que toca el recorrido de la punta (en vivo). */
+    private Rect eraseEvent(ViwoodsInkEvent e) {
+        if (!erasing || e.actionType == ViwoodsInkAction.DOWN) {
+            erasing = true;
+            eraseX = e.x;
+            eraseY = e.y;
+        }
+        float r = 16f / scale;
+        float ax = (eraseX - offX) / scale;
+        float ay = eraseY / scale;
+        float bx = (e.x - offX) / scale;
+        float by = e.y / scale;
+        boolean changed = false;
+        for (int i = strokes.size() - 1; i >= 0; i--) {
+            if (Geometry.touches(strokes.get(i), ax, ay, bx, by, r)) {
+                strokes.remove(i);
+                changed = true;
+            }
+        }
+        eraseX = e.x;
+        eraseY = e.y;
+        boolean end = e.isUpOrCancel();
+        if (end) {
+            erasing = false;
+        }
+        if (changed) {
+            redrawLocked();
+            dirty.set(0, 0, getWidth(), getHeight());
+        } else {
+            dirty.setEmpty();
+        }
+        if (changed) {
+            erasedSomething = true;
+        }
+        if (end && erasedSomething) {
+            erasedSomething = false;
+            main.post(erasedCommit);
+        }
+        return dirty;
+    }
+
+    private boolean erasedSomething;
+
+    private final Runnable erasedCommit = new Runnable() {
+        @Override
+        public void run() {
+            boolean empty;
+            synchronized (lock) {
+                empty = strokes.isEmpty() && checks == 0L;
+            }
+            if (empty) {
+                dropEmptyPage();
+            } else {
+                scheduleSave();
+                pushFullRefresh();
+                notifyState();
+            }
+        }
+    };
+
+    /** Hilo principal: borra la curva, calcula la seleccion y avisa. */
+    private void finishLasso(StrokeBuilder b) {
+        List<Stroke> sel;
+        synchronized (lock) {
+            redrawLocked();
+            sel = Geometry.select(strokes, b.build(scale, offX, 0f));
+        }
+        pushFullRefresh();
+        if (listener != null) {
+            listener.onLassoSelected(sel);
+        }
+    }
+
     // ------------------------------------------------------------------ toques (vinculos)
 
     private Hotspot hotspotAt(float x, float y) {
@@ -428,7 +614,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (h == null) {
             return;
         }
-        if (h.toggle >= 0) {
+        if (h.taskId >= 0L) {
+            if (listener != null) {
+                listener.onCompleteTask(h.taskId);
+            }
+        } else if (h.toggle >= 0) {
             boolean empty;
             synchronized (lock) {
                 checks ^= (1L << h.toggle);
@@ -487,14 +677,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             return;
         }
         PageRef target = null;
-        if (horizontal && !ref.isSequence() && ref.kind != PageRef.Kind.DAY
-                && ref.kind != PageRef.Kind.NOTES) {
-            target = ref.shifted(forward ? 1 : -1);
-        } else if (horizontal && ref.kind == PageRef.Kind.DAY) {
+        if (horizontal && (ref.kind == PageRef.Kind.YEAR || ref.kind == PageRef.Kind.MONTH
+                || ref.kind == PageRef.Kind.WEEK || ref.kind == PageRef.Kind.DAY)) {
             target = ref.shifted(forward ? 1 : -1);
         } else {
             target = forward ? ref.nextSheet() : ref.prevSheet();
-            if (forward && target != null && !store.exists(target.key()) && !hasContent()) {
+            if (forward && target != null && !sheetExists(target) && !hasContent()) {
                 target = null;
             }
         }
@@ -522,6 +710,25 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (bitmapCanvas == null) {
                 return null;
             }
+            penDiag = "Herramienta: " + event.toolType + " (2 l\u00e1piz, 4 borrador)\nBot\u00f3n (estado): "
+                    + event.buttonState + "\nBot\u00f3n (acci\u00f3n): " + event.actionButton;
+            if (event.actionType == ViwoodsInkAction.DOWN || (!strokeActive && !lassoActive && !erasing)) {
+                int m = 0;
+                if (event.toolType == 4) {
+                    m = 2;
+                } else if (sideAction != 0 && ((event.buttonState & 0x66) != 0 || (event.actionButton & 0x66) != 0)) {
+                    m = sideAction;
+                }
+                penMode = m;
+            }
+            if (ref != null && ref.inkable()) {
+                if (penMode == 2) {
+                    return eraseEvent(event);
+                }
+                if (penMode == 1 || lassoMode) {
+                    return lassoEvent(event);
+                }
+            }
             boolean draw = ref != null && ref.inkable();
             if (event.actionType == ViwoodsInkAction.DOWN) {
                 beginStroke(event, draw);
@@ -545,10 +752,15 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    /** Presion a guardar: negativa si el trazo es un resaltado. */
+    private float pr(ViwoodsInkEvent e) {
+        return penMode == 3 ? StrokeRenderer.HIGHLIGHT : e.pressure;
+    }
+
     private void beginStroke(ViwoodsInkEvent e, boolean draw) {
         strokeActive = true;
         current = new StrokeBuilder();
-        current.add(e.x, e.y, e.pressure);
+        current.add(e.x, e.y, pr(e));
         lastX = e.x;
         lastY = e.y;
         if (draw) {
@@ -560,10 +772,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     private void extendStroke(ViwoodsInkEvent e, boolean draw) {
         if (current != null) {
-            current.add(e.x, e.y, e.pressure);
+            current.add(e.x, e.y, pr(e));
         }
         if (draw) {
-            StrokeRenderer.drawSegment(bitmapCanvas, penPaint, lastX, lastY, e.x, e.y, e.pressure);
+            StrokeRenderer.drawSegment(bitmapCanvas, penPaint, lastX, lastY, e.x, e.y, pr(e));
             setDirty(lastX, lastY, e.x, e.y);
         } else {
             dirty.setEmpty();

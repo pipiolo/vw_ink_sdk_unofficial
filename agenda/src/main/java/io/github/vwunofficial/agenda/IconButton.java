@@ -13,7 +13,7 @@ import android.view.View;
 final class IconButton extends View {
     static final int MENU = 0, TODAY = 1, PREV = 2, NEXT = 3, UNDO = 4, LASSO = 5,
             TASK_UNDO = 6, REFRESH = 7, SETTINGS = 8, TRASH = 9, TASK = 10, CHECK = 11,
-            CROSS = 12, PEN = 13, HIGHLIGHT = 14;
+            CROSS = 12, PEN = 13, HIGHLIGHT = 14, THICK = 15;
 
     private final int kind;
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -23,6 +23,8 @@ final class IconButton extends View {
     private boolean active;
     private boolean badge;
     private int level;
+    private int thick;
+    private boolean thickHl;
     private final float density;
 
     IconButton(Context c, int kind) {
@@ -43,6 +45,13 @@ final class IconButton extends View {
             active = a;
             invalidate();
         }
+    }
+
+    /** Icono de un espesor concreto (0..4, de fino a grueso) para el selector. */
+    void setThick(int idx, boolean highlight) {
+        thick = idx;
+        thickHl = highlight;
+        invalidate();
     }
 
     /** Espesor mostrado bajo el icono (0 normal, 1 grueso, 2 fino) en boli y resaltador. */
@@ -186,6 +195,19 @@ final class IconButton extends View {
                 c.drawPath(path, line);
                 c.drawLine(cx - r * 0.9f, cy - r * 0.4f, cx - r * 1.0f, cy + r * 0.3f, line);
                 break;
+            case THICK:
+                if (thickHl) {
+                    float hh = (3f + thick * 3.5f) * density;
+                    fill.setColor(active ? Color.WHITE : Color.rgb(140, 140, 140));
+                    c.drawRect(cx - r, cy - hh / 2f, cx + r, cy + hh / 2f, fill);
+                } else {
+                    line.setStrokeWidth((1.5f + thick * 2f) * density);
+                    line.setStrokeCap(Paint.Cap.BUTT);
+                    c.drawLine(cx - r, cy, cx + r, cy, line);
+                    line.setStrokeCap(Paint.Cap.ROUND);
+                    line.setStrokeWidth(3f * density);
+                }
+                break;
             case TRASH:
                 c.drawLine(cx - r, cy - r * 0.6f, cx + r, cy - r * 0.6f, line);
                 c.drawLine(cx - r * 0.3f, cy - r * 0.6f, cx - r * 0.3f, cy - r, line);
@@ -202,9 +224,10 @@ final class IconButton extends View {
                 break;
         }
         if (kind == PEN || kind == HIGHLIGHT) {
-            float[] widths = kind == PEN ? new float[] {3f, 6f, 1.5f} : new float[] {6f, 10f, 3.5f};
+            float[] widths = kind == PEN ? new float[] {1.5f, 2.5f, 4f, 6f, 8f}
+                    : new float[] {3f, 5f, 8f, 11f, 14f};
             Paint save = line;
-            save.setStrokeWidth(widths[Math.max(0, Math.min(2, level))] * density);
+            save.setStrokeWidth(widths[Math.max(0, Math.min(4, level))] * density);
             save.setStrokeCap(Paint.Cap.BUTT);
             c.drawLine(cx - r, cy + r * 1.35f, cx + r, cy + r * 1.35f, save);
             save.setStrokeCap(Paint.Cap.ROUND);

@@ -52,9 +52,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
         /** Se ha tocado la casilla de una tarea del To Do. */
         void onCompleteTask(long taskId);
-
-        /** Los botones "Crear tarea / Cancelar" acaban de dibujarse (hilo principal). */
-        void onOverlayShown();
     }
 
     private static final int DIRTY_PAD_PX = 24;
@@ -636,9 +633,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                             lassoDiag = base + "\nbotones dibujados a los " + drawnMs + " ms de soltar";
                             if (ov != null) {
                                 refreshArea(ov);
-                                if (listener != null) {
-                                    listener.onOverlayShown();
-                                }
                             }
                         }
                     };

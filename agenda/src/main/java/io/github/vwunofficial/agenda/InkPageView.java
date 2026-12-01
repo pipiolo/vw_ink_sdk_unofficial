@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
@@ -437,7 +436,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         for (Stroke s : strokes) {
             StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
         }
-        drawPendingOverlay();
     }
 
     @Override
@@ -616,35 +614,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                         }
                     });
                 } else {
-                    // los botones se dibujan ya, dentro del propio callback del lapiz: salen como tinta
+                    // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
-                    Rect now = drawPendingOverlay();
-                    if (now != null) {
-                        now.union(dirty);
-                        dirty.set(now);
-                    }
-                    final PageRef at = ref;
-                    main.removeCallbacks(showPendingRunnable);
-                    showPendingRunnable = new Runnable() {
-                        @Override
-                        public void run() {
-                            Rect ov;
-                            synchronized (lock) {
-                                if (ref != at || lassoActive || strokeActive) {
-                                    return;
-                                }
-                                pendingSel = sel;
-                                ov = drawPendingOverlay();
-                            }
-                            long drawnMs = (System.nanoTime() - lassoUpNs) / 1000000L;
-                            lassoDiag = base + "\nbotones dibujados a los " + drawnMs + " ms de soltar";
-                            if (ov != null) {
-                                // refresco completo, igual que el boton Refresco
-                                fullRefresh(areaRestore);
-                            }
-                        }
-                    };
-                    main.postDelayed(showPendingRunnable, PENDING_DELAY_MS);
+                    lassoDiag = base + "\nselecci\u00f3n lista (botones en la barra)";
                 }
             } else {
                 dirty.setEmpty();
@@ -717,6 +689,24 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 + ", fin " + ended;
     }
 
+    /** Hay una seleccion de lazo esperando confirmacion. */
+    boolean hasPending() {
+        synchronized (lock) {
+            return pendingSel != null;
+        }
+    }
+
+    /** Devuelve la seleccion pendiente (o null), la olvida y repinta el bitmap sin la curva del lazo. */
+    List<Stroke> takePending() {
+        List<Stroke> sel;
+        synchronized (lock) {
+            sel = pendingSel;
+            pendingSel = null;
+            redrawLocked();
+        }
+        return sel;
+    }
+
     /** Quita la seleccion pendiente y repinta (hilo principal). */
     private void clearPending() {
         synchronized (lock) {
@@ -748,19 +738,16 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 maxY = Math.max(maxY, y);
             }
         }
-        ovFill.setColor(Color.BLACK);
+        ovFill.setColor(Color.WHITE);
         ovFill.setStyle(Paint.Style.FILL);
         ovLine.setColor(Color.BLACK);
         ovLine.setStyle(Paint.Style.STROKE);
-        ovLine.setStrokeWidth(7f);
-        ovText.setColor(Color.WHITE);
-        ovText.setTextSize(36f);
-        ovText.setTypeface(Typeface.DEFAULT_BOLD);
+        ovLine.setStrokeWidth(3f);
+        ovText.setColor(Color.BLACK);
+        ovText.setTextSize(30f);
         ovText.setTextAlign(Paint.Align.CENTER);
-        // marco de la seleccion (mas fino que los botones)
-        ovLine.setStrokeWidth(4f);
+        // marco de la seleccion
         bitmapCanvas.drawRect(minX - 8f, minY - 8f, maxX + 8f, maxY + 8f, ovLine);
-        ovLine.setStrokeWidth(7f);
         float bw = 230f;
         float bh = 70f;
         float w = bitmap.getWidth();
@@ -772,14 +759,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
         pendOk.set(x0, y0, x0 + bw, y0 + bh);
         pendCancel.set(x0 + bw + 20f, y0, x0 + 2 * bw + 20f, y0 + bh);
-        // "Crear tarea": negro macizo con texto blanco; "Cancelar": blanco con borde grueso y texto negro
         bitmapCanvas.drawRect(pendOk.left, pendOk.top, pendOk.right, pendOk.bottom, ovFill);
-        bitmapCanvas.drawText("Crear tarea", pendOk.centerX(), pendOk.centerY() + 12f, ovText);
-        ovFill.setColor(Color.WHITE);
+        bitmapCanvas.drawRect(pendOk.left, pendOk.top, pendOk.right, pendOk.bottom, ovLine);
+        bitmapCanvas.drawText("Crear tarea", pendOk.centerX(), pendOk.centerY() + 10f, ovText);
         bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovFill);
         bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovLine);
-        ovText.setColor(Color.BLACK);
-        bitmapCanvas.drawText("Cancelar", pendCancel.centerX(), pendCancel.centerY() + 12f, ovText);
+        bitmapCanvas.drawText("Cancelar", pendCancel.centerX(), pendCancel.centerY() + 10f, ovText);
         return new Rect(Math.max(0, (int) Math.min(minX - 12f, pendOk.left) - 2),
                 Math.max(0, (int) Math.min(minY - 12f, pendOk.top) - 2),
                 Math.min(bitmap.getWidth(), (int) Math.max(maxX + 12f, pendCancel.right) + 2),

@@ -743,11 +743,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     + event.buttonState + "\nBot\u00f3n (acci\u00f3n): " + event.actionButton;
             if (event.actionType == ViwoodsInkAction.DOWN || (!strokeActive && !lassoActive && !erasing)) {
                 int m = 0;
-                if (event.toolType == 4) {
-                    m = 2;
-                } else if (sideAction != 0 && ((event.buttonState & 0x66) != 0 || (event.actionButton & 0x66) != 0
-                        || sideHeld || keyHeld)) {
+                boolean button = (event.buttonState & 0x66) != 0 || (event.actionButton & 0x66) != 0
+                        || sideHeld || keyHeld;
+                if (button && sideAction != 0) {
                     m = sideAction;
+                } else if (event.toolType == 4) {
+                    m = 2;
                 }
                 penMode = m;
             }

@@ -59,6 +59,9 @@ public final class MainActivity extends Activity
         prefs = getPreferences(MODE_PRIVATE);
         autoEvery = prefs.getInt("autoEvery", 0);
         sideAction = prefs.getInt("sideAction", 1);
+        if (sideAction == 2 || sideAction < 0 || sideAction > 3) {
+            sideAction = 1;
+        }
         restoreMode = "GL16".equals(prefs.getString("restoreMode", "FAST"))
                 ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
 
@@ -180,7 +183,7 @@ public final class MainActivity extends Activity
         sideButton = button("", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sideAction = (sideAction + 1) % 4;
+                sideAction = sideAction == 0 ? 1 : sideAction == 1 ? 3 : 0;
                 prefs.edit().putInt("sideAction", sideAction).apply();
                 inkView.setSideAction(sideAction);
                 updateSideButton();
@@ -395,8 +398,7 @@ public final class MainActivity extends Activity
 
     private void updateSideButton() {
         sideButton.setText(sideAction == 0 ? "Lateral: nada"
-                : sideAction == 1 ? "Lateral: lazo"
-                : sideAction == 2 ? "Lateral: borrar" : "Lateral: resaltar");
+                : sideAction == 1 ? "Lateral: lazo" : "Lateral: resaltar");
     }
 
     private void updateLassoButton() {

@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
@@ -95,6 +96,13 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     // lapiz: 0 escribir, 1 lazo, 3 resaltar (se fija al empezar cada trazo)
     private int penMode;
     private int sideAction = 1;
+    private float lassoDist;
+    private List<Stroke> pendingSel;
+    private final RectF pendOk = new RectF();
+    private final RectF pendCancel = new RectF();
+    private final Paint ovFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ovLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ovText = new Paint(Paint.ANTI_ALIAS_FLAG);
     private volatile boolean sideHeld;
     private volatile boolean keyHeld;
     private volatile String sysDiag = "ning\u00fan evento";
@@ -156,7 +164,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         setBackgroundColor(Color.WHITE);
         lassoPaint.setColor(Color.rgb(60, 60, 60));
         lassoPaint.setStyle(Paint.Style.STROKE);
-        lassoPaint.setStrokeWidth(3f);
+        lassoPaint.setStrokeWidth(4f);
         lassoPaint.setStrokeCap(Paint.Cap.ROUND);
         lassoPaint.setStrokeJoin(Paint.Join.ROUND);
         controller = new ViwoodsInkController(
@@ -331,6 +339,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             checks = pd != null ? pd.checks : 0L;
             current = null;
             strokeActive = false;
+            pendingSel = null;
             redrawLocked();
         }
         persisted = pd != null;
@@ -411,6 +420,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         for (Stroke s : strokes) {
             StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
         }
+        drawPendingOverlay();
     }
 
     @Override
@@ -516,10 +526,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             lasso.add(e.x, e.y, e.pressure);
             lastX = e.x;
             lastY = e.y;
+            lassoDist = 0f;
             setDirty(e.x, e.y, e.x, e.y);
         } else if (e.actionType == ViwoodsInkAction.MOVE) {
             lasso.add(e.x, e.y, e.pressure);
-            bitmapCanvas.drawLine(lastX, lastY, e.x, e.y, lassoPaint);
+            dashLine(lastX, lastY, e.x, e.y);
             setDirty(lastX, lastY, e.x, e.y);
             lastX = e.x;
             lastY = e.y;
@@ -527,7 +538,22 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (lassoActive && lasso != null) {
                 final StrokeBuilder b = lasso;
                 b.add(e.x, e.y, e.pressure);
-                bitmapCanvas.drawLine(e.x, e.y, b.firstX(), b.firstY(), lassoPaint);
+                if (pendingSel != null && b.extent() <= tapSlop) {
+                    // un toque con el lapiz sobre los botones de la seleccion
+                    final float tx = b.firstX();
+                    final float ty = b.firstY();
+                    lassoActive = false;
+                    lasso = null;
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            handleTap(tx, ty);
+                        }
+                    });
+                    dirty.setEmpty();
+                    return dirty;
+                }
+                dashLine(e.x, e.y, b.firstX(), b.firstY());
                 setDirty(e.x, e.y, b.firstX(), b.firstY());
                 lassoActive = false;
                 lasso = null;
@@ -546,17 +572,121 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         return dirty;
     }
 
-    /** Hilo principal: borra la curva, calcula la seleccion y avisa. */
+    /** Linea a trazos (8 px si, 8 px no) para que se vea que se esta usando el lazo. */
+    private void dashLine(float x0, float y0, float x1, float y1) {
+        float len = (float) Math.hypot(x1 - x0, y1 - y0);
+        float t = 0f;
+        while (t < len) {
+            float phase = lassoDist % 16f;
+            boolean on = phase < 8f;
+            float seg = Math.min(len - t, on ? 8f - phase : 16f - phase);
+            if (seg < 0.01f) {
+                seg = 0.01f;
+            }
+            if (on) {
+                float a = t / len;
+                float b2 = (t + seg) / len;
+                bitmapCanvas.drawLine(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a,
+                        x0 + (x1 - x0) * b2, y0 + (y1 - y0) * b2, lassoPaint);
+            }
+            t += seg;
+            lassoDist += seg;
+        }
+    }
+
+    /** Hilo principal: la seleccion se calcula en otro hilo y los botones se dibujan sobre la hoja. */
     private void finishLasso(StrokeBuilder b) {
-        List<Stroke> sel;
+        final List<Stroke> copy;
+        final Stroke poly;
         synchronized (lock) {
+            pendingSel = null;
             redrawLocked();
-            sel = Geometry.select(strokes, b.build(scale, offX, 0f));
+            copy = new ArrayList<>(strokes);
+            poly = b.build(scale, offX, 0f);
         }
         pushFullRefresh();
-        if (listener != null) {
-            listener.onLassoSelected(sel);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<Stroke> sel = Geometry.select(copy, poly);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (sel.isEmpty()) {
+                            if (listener != null) {
+                                listener.onLassoSelected(sel);
+                            }
+                            return;
+                        }
+                        synchronized (lock) {
+                            pendingSel = sel;
+                            redrawLocked();
+                        }
+                        pushFullRefresh();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** Quita la seleccion pendiente y repinta (hilo principal). */
+    private void clearPending() {
+        synchronized (lock) {
+            if (pendingSel == null) {
+                return;
+            }
+            pendingSel = null;
+            redrawLocked();
         }
+        pushFullRefresh();
+    }
+
+    /** Botones "Crear tarea" / "Cancelar" bajo la escritura seleccionada. Bajo lock. */
+    private void drawPendingOverlay() {
+        if (pendingSel == null || bitmapCanvas == null) {
+            return;
+        }
+        float minX = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        for (Stroke s : pendingSel) {
+            for (int i = 0; i < s.count; i++) {
+                float x = s.pts[i * 3] * scale + offX;
+                float y = s.pts[i * 3 + 1] * scale;
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y);
+                maxY = Math.max(maxY, y);
+            }
+        }
+        ovFill.setColor(Color.WHITE);
+        ovFill.setStyle(Paint.Style.FILL);
+        ovLine.setColor(Color.BLACK);
+        ovLine.setStyle(Paint.Style.STROKE);
+        ovLine.setStrokeWidth(3f);
+        ovText.setColor(Color.BLACK);
+        ovText.setTextSize(30f);
+        ovText.setTextAlign(Paint.Align.CENTER);
+        // marco de la seleccion
+        bitmapCanvas.drawRect(minX - 8f, minY - 8f, maxX + 8f, maxY + 8f, ovLine);
+        float bw = 230f;
+        float bh = 70f;
+        float w = bitmap.getWidth();
+        float h = bitmap.getHeight();
+        float x0 = Math.max(10f, Math.min(w - 2 * bw - 30f, (minX + maxX) / 2f - bw));
+        float y0 = maxY + 24f;
+        if (y0 + bh > h - 10f) {
+            y0 = Math.max(10f, minY - bh - 24f);
+        }
+        pendOk.set(x0, y0, x0 + bw, y0 + bh);
+        pendCancel.set(x0 + bw + 20f, y0, x0 + 2 * bw + 20f, y0 + bh);
+        bitmapCanvas.drawRect(pendOk.left, pendOk.top, pendOk.right, pendOk.bottom, ovFill);
+        bitmapCanvas.drawRect(pendOk.left, pendOk.top, pendOk.right, pendOk.bottom, ovLine);
+        bitmapCanvas.drawText("Crear tarea", pendOk.centerX(), pendOk.centerY() + 10f, ovText);
+        bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovFill);
+        bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovLine);
+        bitmapCanvas.drawText("Cancelar", pendCancel.centerX(), pendCancel.centerY() + 10f, ovText);
     }
 
     // ------------------------------------------------------------------ toques (vinculos)
@@ -572,6 +702,21 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Toque corto en (x, y): navegar o marcar una casilla. Hilo principal. */
     private void handleTap(float x, float y) {
+        List<Stroke> sel = null;
+        boolean pending;
+        synchronized (lock) {
+            pending = pendingSel != null;
+            if (pending && pendOk.contains(x, y)) {
+                sel = pendingSel;
+            }
+        }
+        if (pending) {
+            clearPending();
+            if (sel != null && listener != null) {
+                listener.onLassoSelected(sel);
+            }
+            return;
+        }
         Hotspot h;
         synchronized (lock) {
             h = hotspotAt(x, y);
@@ -641,6 +786,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private void swipe(boolean forward, boolean horizontal) {
         if (ref == null || listener == null) {
             return;
+        }
+        synchronized (lock) {
+            pendingSel = null;
         }
         PageRef target = null;
         if (horizontal && (ref.kind == PageRef.Kind.YEAR || ref.kind == PageRef.Kind.MONTH
@@ -758,7 +906,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (b.extent() <= tapSlop) {
             final float fx = b.firstX();
             final float fy = b.firstY();
-            if (hotspotAt(fx, fy) != null) {
+            if (pendingSel != null || hotspotAt(fx, fy) != null) {
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -774,6 +922,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         Stroke s = b.build(scale, offX, 0f);
         if (s.count > 0) {
             strokes.add(s);
+            if (pendingSel != null) {
+                pendingSel = null;
+                redrawLocked();
+                dirty.set(0, 0, getWidth(), getHeight());
+            }
             main.post(strokeCommitted);
         }
     }

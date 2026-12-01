@@ -580,6 +580,25 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     if (ov != null) {
                         ov.union(dirty);
                         dirty.set(ov);
+                        // el canal rapido no siempre refresca al soltar el lapiz: se fuerza en la zona de los botones
+                        final Rect area = new Rect(ov);
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (controller.isRunning() && !area.isEmpty()) {
+                                    controller.renderNow(area);
+                                }
+                                invalidate();
+                            }
+                        });
+                        main.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (controller.isRunning() && !area.isEmpty()) {
+                                    controller.renderNow(area);
+                                }
+                            }
+                        }, 120L);
                     }
                 }
             } else {

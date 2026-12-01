@@ -356,6 +356,7 @@ public final class MainActivity extends Activity
         }
         // La confirmacion ya se ha hecho sobre la hoja ("Crear tarea").
         taskStore.add(selected, current.key());
+        inkView.markAsTask(selected);
         Toast.makeText(this, "Tarea a\u00f1adida al To Do", Toast.LENGTH_SHORT).show();
         lassoOn = false;
         inkView.setLassoMode(false);

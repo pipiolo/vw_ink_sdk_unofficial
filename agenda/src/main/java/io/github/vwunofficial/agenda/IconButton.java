@@ -12,7 +12,8 @@ import android.view.View;
 /** Boton de icono dibujado con trazos simples (sin imagenes externas). */
 final class IconButton extends View {
     static final int MENU = 0, TODAY = 1, PREV = 2, NEXT = 3, UNDO = 4, LASSO = 5,
-            TASK_UNDO = 6, REFRESH = 7, SETTINGS = 8, TRASH = 9;
+            TASK_UNDO = 6, REFRESH = 7, SETTINGS = 8, TRASH = 9, TASK = 10, CHECK = 11,
+            CROSS = 12;
 
     private final int kind;
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -132,6 +133,26 @@ final class IconButton extends View {
                     float kx = cx + i * r * 0.5f;
                     c.drawCircle(kx, y, r * 0.2f, fill);
                 }
+                break;
+            case TASK:
+                c.drawRect(cx - r, cy - r, cx + r, cy + r, line);
+                c.drawLine(cx - r * 0.5f, cy, cx + r * 0.5f, cy, line);
+                c.drawLine(cx, cy - r * 0.5f, cx, cy + r * 0.5f, line);
+                break;
+            case CHECK:
+                line.setStrokeWidth(line.getStrokeWidth() * 1.6f);
+                path.reset();
+                path.moveTo(cx - r, cy);
+                path.lineTo(cx - r * 0.3f, cy + r * 0.8f);
+                path.lineTo(cx + r, cy - r * 0.8f);
+                c.drawPath(path, line);
+                line.setStrokeWidth(line.getStrokeWidth() / 1.6f);
+                break;
+            case CROSS:
+                line.setStrokeWidth(line.getStrokeWidth() * 1.6f);
+                c.drawLine(cx - r * 0.8f, cy - r * 0.8f, cx + r * 0.8f, cy + r * 0.8f, line);
+                c.drawLine(cx + r * 0.8f, cy - r * 0.8f, cx - r * 0.8f, cy + r * 0.8f, line);
+                line.setStrokeWidth(line.getStrokeWidth() / 1.6f);
                 break;
             case TRASH:
                 c.drawLine(cx - r, cy - r * 0.6f, cx + r, cy - r * 0.6f, line);

@@ -538,8 +538,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     void setTool(int mode, int pen, int hl, boolean eraser) {
         synchronized (lock) {
             toolMode = mode == 3 ? 3 : 0;
-            penLevel = Math.max(0, Math.min(2, pen));
-            hlLevel = Math.max(0, Math.min(2, hl));
+            penLevel = Math.max(0, Math.min(4, pen));
+            hlLevel = Math.max(0, Math.min(4, hl));
             eraserEnabled = eraser;
         }
     }

@@ -38,6 +38,11 @@ public final class MainActivity extends Activity
     private IconButton undoTaskButton;
     private IconButton penButton;
     private IconButton hlButton;
+    private LinearLayout levelBar;
+    private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
+    private int cellPx;
+    private static final int[] PEN_ORDER = {2, 0, 3, 1, 4};
+    private static final int[] HL_ORDER = {3, 0, 1, 2, 4};
     private int toolMode;
     private int penLevel;
     private int hlLevel;
@@ -86,6 +91,7 @@ public final class MainActivity extends Activity
 
         final float d = getResources().getDisplayMetrics().density;
         final int cell = (int) (40 * d);
+        cellPx = cell;
 
         // La hoja ocupa toda la pantalla; el menu y el tirador flotan encima.
         FrameLayout root = new FrameLayout(this);
@@ -157,8 +163,10 @@ public final class MainActivity extends Activity
             @Override
             public void onClick(View v) {
                 if (!lassoOn && toolMode == 0) {
-                    penLevel = (penLevel + 1) % 3; // otro toque: cambia el espesor
+                    toggleLevels(false, penButton); // ya seleccionado: elegir espesor
+                    return;
                 }
+                hideLevels();
                 toolMode = 0;
                 applyTool();
                 setLasso(false, false);
@@ -169,8 +177,10 @@ public final class MainActivity extends Activity
             @Override
             public void onClick(View v) {
                 if (!lassoOn && toolMode == 3) {
-                    hlLevel = (hlLevel + 1) % 3;
+                    toggleLevels(true, hlButton);
+                    return;
                 }
+                hideLevels();
                 toolMode = 3;
                 applyTool();
                 setLasso(false, false);
@@ -327,6 +337,14 @@ public final class MainActivity extends Activity
         setLp.topMargin = cell;
         root.addView(settingsRow, setLp);
 
+        // Selector de espesores (sale a la derecha del boli o del resaltador).
+        levelBar = new LinearLayout(this);
+        levelBar.setOrientation(LinearLayout.HORIZONTAL);
+        levelBar.setBackground(panel());
+        levelBar.setVisibility(View.GONE);
+        root.addView(levelBar, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
+
         // Tirador (siempre visible, arriba a la izquierda).
         IconButton handle = icon(IconButton.MENU, new View.OnClickListener() {
             @Override
@@ -335,6 +353,7 @@ public final class MainActivity extends Activity
                 menuBar.setVisibility(show ? View.VISIBLE : View.GONE);
                 if (!show) {
                     settingsRow.setVisibility(View.GONE);
+                    hideLevels();
                 }
             }
         });
@@ -486,17 +505,67 @@ public final class MainActivity extends Activity
     }
 
     /** Aplica la herramienta, los espesores y el borrador, y los guarda. */
+    private void hideLevels() {
+        levelsFor = 0;
+        levelBar.setVisibility(View.GONE);
+    }
+
+    private void toggleLevels(final boolean hl, IconButton anchor) {
+        int want = hl ? 2 : 1;
+        if (levelsFor == want) {
+            hideLevels();
+            return;
+        }
+        levelsFor = want;
+        levelBar.removeAllViews();
+        final int[] order = hl ? HL_ORDER : PEN_ORDER;
+        int cur = hl ? hlLevel : penLevel;
+        for (int i = 0; i < order.length; i++) {
+            final int code = order[i];
+            IconButton t = icon(IconButton.THICK, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (hl) {
+                        hlLevel = code;
+                    } else {
+                        penLevel = code;
+                    }
+                    hideLevels();
+                    applyTool();
+                }
+            });
+            t.setThick(i, hl);
+            t.setActive(code == cur);
+            levelBar.addView(t, iconParams(cellPx, 0f));
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) levelBar.getLayoutParams();
+        lp.leftMargin = cellPx;
+        lp.topMargin = cellPx + anchor.getTop();
+        levelBar.setLayoutParams(lp);
+        levelBar.setVisibility(View.VISIBLE);
+    }
+
+    private static int indexOf(int[] a, int v) {
+        for (int i = 0; i < a.length; i++) {
+            if (a[i] == v) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
     private void applyTool() {
         prefs.edit().putInt("toolMode", toolMode).putInt("penLevel", penLevel)
                 .putInt("hlLevel", hlLevel).putBoolean("eraserOn", eraserOn).apply();
         inkView.setTool(toolMode, penLevel, hlLevel, eraserOn);
         eraserButton.setText(eraserOn ? "Borrador: s\u00ed" : "Borrador: no");
-        penButton.setLevel(penLevel);
-        hlButton.setLevel(hlLevel);
+        penButton.setLevel(indexOf(PEN_ORDER, penLevel));
+        hlButton.setLevel(indexOf(HL_ORDER, hlLevel));
         updateLassoButton();
     }
 
     private void setLasso(boolean on, boolean task) {
+        hideLevels();
         boolean hadPending = inkView.hasPending();
         lassoOn = on;
         taskMode = on && task;

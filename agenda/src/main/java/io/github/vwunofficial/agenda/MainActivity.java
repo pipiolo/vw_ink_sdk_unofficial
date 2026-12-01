@@ -37,6 +37,12 @@ public final class MainActivity extends Activity
     private IconButton lassoButton;
     private IconButton undoTaskButton;
     private IconButton penButton;
+    private IconButton hlButton;
+    private int toolMode;
+    private int penLevel;
+    private int hlLevel;
+    private boolean eraserOn = true;
+    private Button eraserButton;
     private IconButton taskButton;
     private IconButton okButton;
     private IconButton cancelButton;
@@ -68,6 +74,10 @@ public final class MainActivity extends Activity
         prefs = getPreferences(MODE_PRIVATE);
         autoEvery = prefs.getInt("autoEvery", 0);
         sideAction = prefs.getInt("sideAction", 1);
+        toolMode = prefs.getInt("toolMode", 0) == 3 ? 3 : 0;
+        penLevel = prefs.getInt("penLevel", 0);
+        hlLevel = prefs.getInt("hlLevel", 0);
+        eraserOn = prefs.getBoolean("eraserOn", true);
         if (sideAction == 2 || sideAction < 0 || sideAction > 3) {
             sideAction = 1;
         }
@@ -146,10 +156,27 @@ public final class MainActivity extends Activity
         penButton = icon(IconButton.PEN, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (!lassoOn && toolMode == 0) {
+                    penLevel = (penLevel + 1) % 3; // otro toque: cambia el espesor
+                }
+                toolMode = 0;
+                applyTool();
                 setLasso(false, false);
             }
         });
         menuBar.addView(penButton, iconParams(cell, 0f));
+        hlButton = icon(IconButton.HIGHLIGHT, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!lassoOn && toolMode == 3) {
+                    hlLevel = (hlLevel + 1) % 3;
+                }
+                toolMode = 3;
+                applyTool();
+                setLasso(false, false);
+            }
+        });
+        menuBar.addView(hlButton, iconParams(cell, 0f));
         lassoButton = icon(IconButton.LASSO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -281,6 +308,14 @@ public final class MainActivity extends Activity
             }
         });
         settingsRow.addView(sideButton, weight(1f));
+        eraserButton = button("", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                eraserOn = !eraserOn;
+                applyTool();
+            }
+        });
+        settingsRow.addView(eraserButton, weight(1f));
         for (int i = 0; i < settingsRow.getChildCount(); i++) {
             ((Button) settingsRow.getChildAt(i)).setTextSize(12f);
         }
@@ -308,7 +343,7 @@ public final class MainActivity extends Activity
 
         updateRefreshButtons();
         updateSideButton();
-        updateLassoButton();
+        applyTool();
         setContentView(root);
     }
 
@@ -418,7 +453,7 @@ public final class MainActivity extends Activity
             sheetLabel.setText(idx + "/" + total);
         }
         boolean inkable = current.inkable();
-        undoButton.setEnabled(inkable && inkView.strokeCount() > 0);
+        undoButton.setEnabled(inkable && inkView.canUndo());
         clearButton.setEnabled(inkable && inkView.hasContent());
     }
 
@@ -448,6 +483,17 @@ public final class MainActivity extends Activity
     private void cancelLasso() {
         inkView.takePending();
         inkView.fullRefresh(restoreMode);
+    }
+
+    /** Aplica la herramienta, los espesores y el borrador, y los guarda. */
+    private void applyTool() {
+        prefs.edit().putInt("toolMode", toolMode).putInt("penLevel", penLevel)
+                .putInt("hlLevel", hlLevel).putBoolean("eraserOn", eraserOn).apply();
+        inkView.setTool(toolMode, penLevel, hlLevel, eraserOn);
+        eraserButton.setText(eraserOn ? "Borrador: s\u00ed" : "Borrador: no");
+        penButton.setLevel(penLevel);
+        hlButton.setLevel(hlLevel);
+        updateLassoButton();
     }
 
     private void setLasso(boolean on, boolean task) {
@@ -486,7 +532,8 @@ public final class MainActivity extends Activity
     }
 
     private void updateLassoButton() {
-        penButton.setActive(!lassoOn);
+        penButton.setActive(!lassoOn && toolMode == 0);
+        hlButton.setActive(!lassoOn && toolMode == 3);
         lassoButton.setActive(lassoOn && !taskMode);
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);

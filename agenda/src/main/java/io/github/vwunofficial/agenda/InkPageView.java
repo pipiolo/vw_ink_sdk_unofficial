@@ -99,6 +99,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private float lassoDist;
     private List<Stroke> pendingSel;
     private static final long PENDING_DELAY_MS = 1000L;
+    // medidas del ultimo lazo (para el cuadro de diagnostico)
+    private int lassoPts;
+    private long lassoLastNs;
+    private long lassoMaxGapMs;
+    private long lassoUpNs;
+    private volatile String lassoDiag = "ning\u00fan lazo todav\u00eda";
     private Runnable showPendingRunnable = new Runnable() {
         @Override
         public void run() {
@@ -488,7 +494,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     String penDiagnostics() {
-        return penDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
+        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
     }
 
     /** Boton del lapiz segun los eventos normales de Android (toque o lapiz en el aire). */
@@ -534,10 +540,17 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             lastX = e.x;
             lastY = e.y;
             lassoDist = 0f;
+            lassoPts = 1;
+            lassoMaxGapMs = 0L;
+            lassoLastNs = System.nanoTime();
             main.removeCallbacks(showPendingRunnable);
             setDirty(e.x, e.y, e.x, e.y);
         } else if (e.actionType == ViwoodsInkAction.MOVE) {
             lasso.add(e.x, e.y, e.pressure);
+            long nowNs = System.nanoTime();
+            lassoMaxGapMs = Math.max(lassoMaxGapMs, (nowNs - lassoLastNs) / 1000000L);
+            lassoLastNs = nowNs;
+            lassoPts++;
             dashLine(lastX, lastY, e.x, e.y);
             setDirty(lastX, lastY, e.x, e.y);
             lastX = e.x;
@@ -566,7 +579,19 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 lassoActive = false;
                 lasso = null;
                 pendingSel = null;
+                lassoUpNs = System.nanoTime();
+                final long gapMs = lassoMaxGapMs;
+                final int pts = lassoPts;
                 final List<Stroke> sel = Geometry.select(strokes, b.build(scale, offX, 0f));
+                final long selMs = (System.nanoTime() - lassoUpNs) / 1000000L;
+                int total = 0;
+                for (Stroke st : strokes) {
+                    total += st.count;
+                }
+                final String base = "puntos del lazo: " + pts + "\npuntos de la hoja: " + total
+                        + "\nselecci\u00f3n: " + selMs + " ms\nmayor pausa entre puntos: " + gapMs
+                        + " ms\ntrazos elegidos: " + sel.size();
+                lassoDiag = base + "\n(botones a\u00fan no dibujados)";
                 if (sel.isEmpty()) {
                     // nada dentro: se quita la curva y se avisa
                     main.post(new Runnable() {
@@ -596,6 +621,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                                 pendingSel = sel;
                                 ov = drawPendingOverlay();
                             }
+                            long drawnMs = (System.nanoTime() - lassoUpNs) / 1000000L;
+                            lassoDiag = base + "\nbotones dibujados a los " + drawnMs + " ms de soltar";
                             if (ov != null) {
                                 refreshArea(ov);
                             }

@@ -20,6 +20,7 @@ import java.util.Set;
 import io.github.vwunofficial.ink.ViwoodsBitmapProvider;
 import io.github.vwunofficial.ink.ViwoodsInkAction;
 import io.github.vwunofficial.ink.ViwoodsInkConfig;
+import io.github.vwunofficial.ink.ViwoodsEinkMode;
 import io.github.vwunofficial.ink.ViwoodsInkController;
 import io.github.vwunofficial.ink.ViwoodsInkEvent;
 import io.github.vwunofficial.ink.ViwoodsInkLogger;
@@ -101,6 +102,17 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     };
 
+    // refresco completo: tras repintar en modo GC se vuelve al modo de escritura
+    private static final long RESTORE_DELAY_MS = 900L;
+    private ViwoodsEinkMode pendingRestore;
+
+    private final Runnable restoreRunnable = new Runnable() {
+        @Override
+        public void run() {
+            restoreModeNow();
+        }
+    };
+
     private final Runnable startRunnable = new Runnable() {
         @Override
         public void run() {
@@ -152,8 +164,39 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     void stopInk() {
         removeCallbacks(startRunnable);
+        restoreModeNow();
         if (controller.isRunning()) {
             controller.stop();
+        }
+    }
+
+    // ------------------------------------------------------------------ refresco completo
+
+    /**
+     * Refresco profundo de pantalla: pasa al modo GC, repinta toda la hoja y, pasado un momento,
+     * vuelve a {@code restore} (el modo en el que se escribe). Si la tinta no esta activa solo
+     * invalida la vista.
+     */
+    void fullRefresh(ViwoodsEinkMode restore) {
+        if (!controller.isRunning() || getWidth() == 0) {
+            invalidate();
+            return;
+        }
+        removeCallbacks(restoreRunnable);
+        pendingRestore = restore;
+        controller.setDisplayMode(ViwoodsEinkMode.GC);
+        fullRect.set(0, 0, getWidth(), getHeight());
+        controller.renderNow(fullRect);
+        invalidate();
+        postDelayed(restoreRunnable, RESTORE_DELAY_MS);
+    }
+
+    private void restoreModeNow() {
+        removeCallbacks(restoreRunnable);
+        ViwoodsEinkMode m = pendingRestore;
+        pendingRestore = null;
+        if (m != null && controller.isRunning()) {
+            controller.setDisplayMode(m);
         }
     }
 

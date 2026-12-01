@@ -102,7 +102,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private boolean lassoBoundsSet;
     private final Rect lastArea = new Rect();
     private List<Stroke> pendingSel;
-    private static final long PENDING_DELAY_MS = 30L;
+    private static final long PENDING_DELAY_MS = 200L;
     // medidas del ultimo lazo (para el cuadro de diagnostico)
     private int lassoPts;
     private long lassoLastNs;
@@ -695,25 +695,21 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
      */
     private void refreshArea(Rect r) {
         final Rect area = new Rect(r);
-        boolean ok = false;
         if (controller.isRunning() && !area.isEmpty()) {
-            // modo GL16 (mas rapido que GC) solo para repintar esta zona; despues se vuelve al modo de escritura
+            // igual que el boton Refresco: modo GC, repintar y volver al modo de escritura
             removeCallbacks(restoreRunnable);
             pendingRestore = areaRestore;
-            controller.setDisplayMode(ViwoodsEinkMode.GL16);
-            ok = renderInSession(area, "1.\u00ba");
+            controller.setDisplayMode(ViwoodsEinkMode.GC);
+            renderInSession(area, "1.\u00ba");
             postDelayed(restoreRunnable, RESTORE_DELAY_MS);
         }
         invalidate();
-        if (!ok) {
-            // solo si el primero falla se repite
-            main.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    renderInSession(area, "2.\u00ba");
-                }
-            }, 150L);
-        }
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                renderInSession(area, "2.\u00ba");
+            }
+        }, 150L);
     }
 
     private boolean renderInSession(Rect area, String label) {

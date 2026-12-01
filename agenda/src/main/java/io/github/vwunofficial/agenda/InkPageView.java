@@ -642,7 +642,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                             long drawnMs = (System.nanoTime() - lassoUpNs) / 1000000L;
                             lassoDiag = base + "\nbotones dibujados a los " + drawnMs + " ms de soltar";
                             if (ov != null) {
-                                refreshArea(ov);
+                                // la zona incluye el lazo recien dibujado: asi el sistema cierra su escritura
+                                Rect whole;
+                                synchronized (lock) {
+                                    whole = new Rect(lastArea);
+                                }
+                                refreshArea(whole);
                             }
                         }
                     };

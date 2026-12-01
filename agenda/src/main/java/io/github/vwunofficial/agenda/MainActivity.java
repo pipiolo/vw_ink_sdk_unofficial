@@ -233,6 +233,20 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent ev) {
+        int code = ev.getKeyCode();
+        if (ev.getAction() == android.view.KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) {
+            inkView.noteKey(code, true);
+        } else if (ev.getAction() == android.view.KeyEvent.ACTION_UP) {
+            inkView.noteKey(code, false);
+        }
+        if (code >= 308 && code <= 310) {
+            return true;
+        }
+        return super.dispatchKeyEvent(ev);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         resumed = true;

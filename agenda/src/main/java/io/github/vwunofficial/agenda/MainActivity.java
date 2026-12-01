@@ -36,7 +36,10 @@ public final class MainActivity extends Activity
     private Button modeButton;
     private IconButton lassoButton;
     private IconButton undoTaskButton;
-    private LinearLayout lassoBar;
+    private IconButton taskButton;
+    private IconButton okButton;
+    private IconButton cancelButton;
+    private boolean taskMode;
     private TaskStore taskStore;
     private boolean lassoOn;
     private long lastDoneTask;
@@ -71,7 +74,7 @@ public final class MainActivity extends Activity
                 ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
 
         final float d = getResources().getDisplayMetrics().density;
-        final int cell = (int) (56 * d);
+        final int cell = (int) (44 * d);
 
         // La hoja ocupa toda la pantalla; el menu y el tirador flotan encima.
         FrameLayout root = new FrameLayout(this);
@@ -86,7 +89,7 @@ public final class MainActivity extends Activity
 
         // Menu superior de iconos (se muestra/oculta con el tirador de la izquierda).
         menuBar = new LinearLayout(this);
-        menuBar.setOrientation(LinearLayout.HORIZONTAL);
+        menuBar.setOrientation(LinearLayout.VERTICAL);
         menuBar.setBackground(panel());
         menuBar.setGravity(Gravity.CENTER_VERTICAL);
 
@@ -97,10 +100,10 @@ public final class MainActivity extends Activity
                 ctxDate = today;
                 show(PageRef.day(today));
             }
-        }), iconParams(cell, 1f));
+        }), iconParams(cell, 0f));
 
         sheetBar = new LinearLayout(this);
-        sheetBar.setOrientation(LinearLayout.HORIZONTAL);
+        sheetBar.setOrientation(LinearLayout.VERTICAL);
         sheetBar.setGravity(Gravity.CENTER_VERTICAL);
         prevSheet = icon(IconButton.PREV, new View.OnClickListener() {
             @Override
@@ -111,12 +114,12 @@ public final class MainActivity extends Activity
                 }
             }
         });
-        sheetBar.addView(prevSheet, iconParams(cell, 1f));
+        sheetBar.addView(prevSheet, iconParams(cell, 0f));
         sheetLabel = new TextView(this);
         sheetLabel.setTextColor(Color.BLACK);
-        sheetLabel.setTextSize(16f);
+        sheetLabel.setTextSize(12f);
         sheetLabel.setGravity(Gravity.CENTER);
-        sheetBar.addView(sheetLabel, new LinearLayout.LayoutParams(0, cell, 1f));
+        sheetBar.addView(sheetLabel, new LinearLayout.LayoutParams(cell, cell));
         nextSheet = icon(IconButton.NEXT, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -126,8 +129,8 @@ public final class MainActivity extends Activity
                 }
             }
         });
-        sheetBar.addView(nextSheet, iconParams(cell, 1f));
-        menuBar.addView(sheetBar, new LinearLayout.LayoutParams(0, cell, 3f));
+        sheetBar.addView(nextSheet, iconParams(cell, 0f));
+        menuBar.addView(sheetBar, new LinearLayout.LayoutParams(cell, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         undoButton = icon(IconButton.UNDO, new View.OnClickListener() {
             @Override
@@ -135,20 +138,37 @@ public final class MainActivity extends Activity
                 inkView.undo();
             }
         });
-        menuBar.addView(undoButton, iconParams(cell, 1f));
+        menuBar.addView(undoButton, iconParams(cell, 0f));
         lassoButton = icon(IconButton.LASSO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                lassoOn = !lassoOn;
-                inkView.setLassoMode(lassoOn);
-                updateLassoButton();
-                if (!lassoOn && inkView.hasPending()) {
-                    inkView.takePending();
-                    inkView.fullRefresh(restoreMode);
-                }
+                setLasso(!(lassoOn && !taskMode), false);
             }
         });
-        menuBar.addView(lassoButton, iconParams(cell, 1f));
+        menuBar.addView(lassoButton, iconParams(cell, 0f));
+        taskButton = icon(IconButton.TASK, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setLasso(!(lassoOn && taskMode), true);
+            }
+        });
+        menuBar.addView(taskButton, iconParams(cell, 0f));
+        okButton = icon(IconButton.CHECK, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                createTaskFromLasso();
+            }
+        });
+        okButton.setVisibility(View.GONE);
+        menuBar.addView(okButton, iconParams(cell, 0f));
+        cancelButton = icon(IconButton.CROSS, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cancelLasso();
+            }
+        });
+        cancelButton.setVisibility(View.GONE);
+        menuBar.addView(cancelButton, iconParams(cell, 0f));
         undoTaskButton = icon(IconButton.TASK_UNDO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -156,31 +176,31 @@ public final class MainActivity extends Activity
             }
         });
         undoTaskButton.setEnabled(false);
-        menuBar.addView(undoTaskButton, iconParams(cell, 1f));
+        menuBar.addView(undoTaskButton, iconParams(cell, 0f));
         menuBar.addView(icon(IconButton.REFRESH, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 inkView.fullRefresh(restoreMode);
             }
-        }), iconParams(cell, 1f));
+        }), iconParams(cell, 0f));
         menuBar.addView(icon(IconButton.SETTINGS, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 settingsRow.setVisibility(settingsRow.getVisibility() == View.VISIBLE
                         ? View.GONE : View.VISIBLE);
             }
-        }), iconParams(cell, 1f));
+        }), iconParams(cell, 0f));
         clearButton = icon(IconButton.TRASH, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 confirmClear();
             }
         });
-        menuBar.addView(clearButton, iconParams(cell, 1f));
+        menuBar.addView(clearButton, iconParams(cell, 0f));
         menuBar.setVisibility(View.GONE);
         FrameLayout.LayoutParams menuLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, cell, Gravity.TOP);
-        menuLp.leftMargin = cell;
+                cell, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        menuLp.topMargin = cell;
         root.addView(menuBar, menuLp);
 
         // Ajustes (refresco automatico, modo de vuelta y boton lateral del lapiz).
@@ -251,41 +271,11 @@ public final class MainActivity extends Activity
         }
         settingsRow.setVisibility(View.GONE);
         FrameLayout.LayoutParams setLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP);
+                (int) (420 * d), FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
         setLp.leftMargin = cell;
         setLp.topMargin = cell;
         root.addView(settingsRow, setLp);
-
-        // Barra del lazo (abajo): solo se ve con Lazo activo. Se confirma con el dedo.
-        lassoBar = new LinearLayout(this);
-        lassoBar.setOrientation(LinearLayout.HORIZONTAL);
-        lassoBar.setBackground(panel());
-        lassoBar.setPadding(8, 6, 8, 6);
-        lassoBar.setGravity(Gravity.CENTER_VERTICAL);
-        lassoBar.addView(button("Crear tarea", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                createTaskFromLasso();
-            }
-        }), weight(1f));
-        lassoBar.addView(button("Cancelar", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                cancelLasso();
-            }
-        }), weight(1f));
-        for (int i = 0; i < lassoBar.getChildCount(); i++) {
-            ((Button) lassoBar.getChildAt(i)).setTextSize(14f);
-        }
-        lassoBar.setVisibility(View.GONE);
-        FrameLayout.LayoutParams lassoLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM);
-        lassoLp.leftMargin = cell;
-        lassoLp.rightMargin = cell;
-        lassoLp.bottomMargin = (int) (24 * d);
-        root.addView(lassoBar, lassoLp);
 
         // Tirador (siempre visible, arriba a la izquierda).
         IconButton handle = icon(IconButton.MENU, new View.OnClickListener() {
@@ -368,6 +358,7 @@ public final class MainActivity extends Activity
         boolean changed = !page.equals(shown);
         if (changed && lassoOn) {
             lassoOn = false;
+            taskMode = false;
             inkView.setLassoMode(false);
             updateLassoButton();
         }
@@ -434,15 +425,25 @@ public final class MainActivity extends Activity
         }
         taskStore.add(sel, current.key());
         Toast.makeText(this, "Tarea a\u00f1adida al To Do", Toast.LENGTH_SHORT).show();
-        lassoOn = false;
-        inkView.setLassoMode(false);
-        updateLassoButton();
+        setLasso(false, false);
         inkView.fullRefresh(restoreMode);
     }
 
     private void cancelLasso() {
         inkView.takePending();
         inkView.fullRefresh(restoreMode);
+    }
+
+    private void setLasso(boolean on, boolean task) {
+        boolean hadPending = inkView.hasPending();
+        lassoOn = on;
+        taskMode = on && task;
+        inkView.setLassoMode(on);
+        updateLassoButton();
+        if (hadPending && (!on || !task)) {
+            inkView.takePending();
+            inkView.fullRefresh(restoreMode);
+        }
     }
 
     @Override
@@ -469,8 +470,10 @@ public final class MainActivity extends Activity
     }
 
     private void updateLassoButton() {
-        lassoBar.setVisibility(lassoOn ? View.VISIBLE : View.GONE);
-        lassoButton.setActive(lassoOn);
+        lassoButton.setActive(lassoOn && !taskMode);
+        taskButton.setActive(taskMode);
+        okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
+        cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
     }
 
     private void updateRefreshButtons() {

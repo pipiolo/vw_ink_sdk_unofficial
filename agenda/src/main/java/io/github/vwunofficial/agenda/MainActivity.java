@@ -3,6 +3,7 @@ package io.github.vwunofficial.agenda;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -12,6 +13,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.time.LocalDate;
+
+import io.github.vwunofficial.ink.ViwoodsEinkMode;
 
 public final class MainActivity extends Activity
         implements InkPageView.Listener {
@@ -23,6 +26,16 @@ public final class MainActivity extends Activity
     private Button nextSheet;
     private Button undoButton;
     private Button clearButton;
+    private Button autoButton;
+    private Button modeButton;
+
+    // refresco completo (experimental): cada cuantos cambios de pagina, y modo al que se vuelve
+    private static final int[] AUTO_STEPS = {0, 5, 3, 1};
+    private SharedPreferences prefs;
+    private int autoEvery;
+    private ViwoodsEinkMode restoreMode = ViwoodsEinkMode.FAST;
+    private int pageChanges;
+    private PageRef shown;
 
     private PageRef current = PageRef.day(LocalDate.now());
     private LocalDate ctxDate = LocalDate.now();
@@ -33,6 +46,10 @@ public final class MainActivity extends Activity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new PageStore(getFilesDir());
+        prefs = getPreferences(MODE_PRIVATE);
+        autoEvery = prefs.getInt("autoEvery", 0);
+        restoreMode = "GL16".equals(prefs.getString("restoreMode", "FAST"))
+                ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -102,6 +119,48 @@ public final class MainActivity extends Activity
         root.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        // Segunda barra (provisional, para probar el refresco completo en el aparato).
+        LinearLayout bar2 = new LinearLayout(this);
+        bar2.setOrientation(LinearLayout.HORIZONTAL);
+        bar2.setBackgroundColor(Color.rgb(238, 238, 238));
+        bar2.setPadding(8, 0, 8, 6);
+        bar2.setGravity(Gravity.CENTER_VERTICAL);
+        bar2.addView(button("Refresco", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.fullRefresh(restoreMode);
+            }
+        }), weight(1f));
+        autoButton = button("", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                int i = 0;
+                for (int k = 0; k < AUTO_STEPS.length; k++) {
+                    if (AUTO_STEPS[k] == autoEvery) {
+                        i = k;
+                    }
+                }
+                autoEvery = AUTO_STEPS[(i + 1) % AUTO_STEPS.length];
+                prefs.edit().putInt("autoEvery", autoEvery).apply();
+                pageChanges = 0;
+                updateRefreshButtons();
+            }
+        });
+        bar2.addView(autoButton, weight(1f));
+        modeButton = button("", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                restoreMode = restoreMode == ViwoodsEinkMode.FAST
+                        ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
+                prefs.edit().putString("restoreMode", restoreMode.name()).apply();
+                updateRefreshButtons();
+            }
+        });
+        bar2.addView(modeButton, weight(1f));
+        root.addView(bar2, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        updateRefreshButtons();
+
         inkView = new InkPageView(this, store);
         inkView.setListener(this);
         root.addView(inkView, new LinearLayout.LayoutParams(
@@ -155,8 +214,13 @@ public final class MainActivity extends Activity
                 ctxDate = page.date;
                 break;
         }
+        boolean changed = !page.equals(shown);
+        shown = page;
         inkView.setPage(page, ctxDate, lastTodo);
         updateBar();
+        if (changed && autoEvery > 0 && ++pageChanges % autoEvery == 0) {
+            inkView.fullRefresh(restoreMode);
+        }
         if (resumed) {
             inkView.startInk();
         }
@@ -193,6 +257,11 @@ public final class MainActivity extends Activity
         boolean inkable = current.inkable();
         undoButton.setEnabled(inkable && inkView.strokeCount() > 0);
         clearButton.setEnabled(inkable && inkView.hasContent());
+    }
+
+    private void updateRefreshButtons() {
+        autoButton.setText(autoEvery == 0 ? "Auto: no" : "Auto: cada " + autoEvery);
+        modeButton.setText("Vuelta: " + restoreMode.name());
     }
 
     private void confirmClear() {

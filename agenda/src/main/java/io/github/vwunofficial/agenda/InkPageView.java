@@ -53,6 +53,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private final PageStore store;
     private final Templates templates = new Templates();
     private final float tapSlop;
+    private final float swipeMin;
     private final Paint bitmapPaint = new Paint(Paint.DITHER_FLAG);
     private final Paint penPaint = StrokeRenderer.newPenPaint();
     private final Rect dirty = new Rect();
@@ -118,6 +119,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         super(context);
         this.store = store;
         tapSlop = 10f * getResources().getDisplayMetrics().density;
+        swipeMin = 80f * getResources().getDisplayMetrics().density;
         setBackgroundColor(Color.WHITE);
         controller = new ViwoodsInkController(
                 this,
@@ -414,12 +416,49 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             downX = e.getX();
             downY = e.getY();
         } else if (action == MotionEvent.ACTION_UP) {
-            if (Math.abs(e.getX() - downX) < tapSlop && Math.abs(e.getY() - downY) < tapSlop) {
+            float dx = e.getX() - downX;
+            float dy = e.getY() - downY;
+            float ax = Math.abs(dx);
+            float ay = Math.abs(dy);
+            if (ax < tapSlop && ay < tapSlop) {
                 handleTap(e.getX(), e.getY());
                 performClick();
+            } else if (ax >= swipeMin && ax > ay * 1.5f) {
+                swipe(dx < 0f, true);
+            } else if (ay >= swipeMin && ay > ax * 1.5f) {
+                swipe(dy < 0f, false);
             }
         }
         return true;
+    }
+
+    /**
+     * Gestos con el dedo. Horizontal: hoja anterior/siguiente del mismo nivel (dia, semana, mes,
+     * ano; en notas y To Do, la hoja anterior/siguiente). Vertical: hoja anterior/siguiente de
+     * notas del dia o To Do. Se pasa a una hoja que aun no existe solo si la actual tiene contenido.
+     *
+     * @param forward true si el dedo va hacia la izquierda (horizontal) o hacia arriba (vertical)
+     */
+    private void swipe(boolean forward, boolean horizontal) {
+        if (ref == null || listener == null) {
+            return;
+        }
+        PageRef target = null;
+        if (horizontal && !ref.isSequence() && ref.kind != PageRef.Kind.DAY
+                && ref.kind != PageRef.Kind.NOTES) {
+            target = ref.shifted(forward ? 1 : -1);
+        } else if (horizontal && ref.kind == PageRef.Kind.DAY) {
+            target = ref.shifted(forward ? 1 : -1);
+        } else {
+            target = forward ? ref.nextSheet() : ref.prevSheet();
+            if (forward && target != null && !store.exists(target.key()) && !hasContent()) {
+                target = null;
+            }
+        }
+        if (target != null) {
+            flushSave();
+            listener.onNavigate(target);
+        }
     }
 
     @Override

@@ -182,7 +182,7 @@ final class Hotspot {
  * 595 x 842 escaladas al tamano de la vista y centradas.
  */
 final class Templates {
-    static final int TODO_ROWS = 28;
+    static final int TODO_ROWS = 25;
 
     private static final Locale ES = Locale.forLanguageTag("es-ES");
     private static final String[] MES = {"Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -539,21 +539,21 @@ final class Templates {
 
         labelBox(14f, 108f, 156f, 127f, "SCHEDULE OUTLOOK");
         for (int i = 0; i < 12; i++) {
-            float y0 = 145f + 51f * i;
+            float y0 = 145f + 56.1f * i;
             c.drawLine(14f, y0, 156f, y0, box);
-            hline(14f, 156f, y0 + 25.5f);
-            text(String.format(ES, "%02d", 7 + i), 15f, y0 + 17f, 13f, false, Paint.Align.LEFT,
+            hline(14f, 156f, y0 + 28.05f);
+            text(String.format(ES, "%02d", 7 + i), 15f, y0 + 18.5f, 13f, false, Paint.Align.LEFT,
                     Color.BLACK);
         }
 
         labelBox(172f, 108f, 581f, 127f, "OBJETIVOS DEL DIA");
         for (int k = 0; k < 7; k++) {
-            float y = 145f + 25.5f * k;
-            text((k + 1) + ".", 173f, y + 12f, 11f, false, Paint.Align.LEFT, Color.BLACK);
-            hline(192f, 581f, y + 16f);
+            float y = 145f + 28.05f * k;
+            text((k + 1) + ".", 173f, y + 13f, 11f, false, Paint.Align.LEFT, Color.BLACK);
+            hline(192f, 581f, y + 17.5f);
         }
-        labelBox(172f, 323f, 581f, 342f, "NOTAS RAPIDAS");
-        for (float y = 358f; y <= 800f; y += 25.5f) {
+        labelBox(172f, 345f, 581f, 364f, "NOTAS RAPIDAS");
+        for (float y = 382f; y <= 800f; y += 28.05f) {
             hline(172f, 581f, y);
         }
     }
@@ -566,7 +566,7 @@ final class Templates {
                 + MES[d.getMonthValue() - 1] + " " + d.getYear()).toUpperCase(ES)
                 + " - NOTAS " + ref.n);
         labelBox(14f, 108f, 581f, 126f, "NOTAS");
-        for (float y = 175f; y <= 800f; y += 25.7f) {
+        for (float y = 175f; y <= 800f; y += 28.3f) {
             hline(14f, 581f, y);
         }
     }
@@ -576,7 +576,7 @@ final class Templates {
     private void todo(PageRef ref, long checks, Task[] tasks) {
         title("TO DO MASTER - " + ref.n);
         for (int k = 0; k < TODO_ROWS; k++) {
-            float top = 106f + 25.5f * k;
+            float top = 106f + 28.05f * k;
             c.drawRect(14f, top, 24f, top + 10f, box);
             hline(31f, 581f, top + 12f);
             Task t = tasks != null && k < tasks.length ? tasks[k] : null;

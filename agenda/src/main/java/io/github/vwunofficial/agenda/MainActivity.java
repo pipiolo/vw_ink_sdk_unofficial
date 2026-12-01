@@ -32,6 +32,7 @@ public final class MainActivity extends Activity
     private Button modeButton;
     private Button lassoButton;
     private Button undoTaskButton;
+    private LinearLayout lassoBar;
     private TaskStore taskStore;
     private boolean lassoOn;
     private long lastDoneTask;
@@ -178,6 +179,10 @@ public final class MainActivity extends Activity
                 lassoOn = !lassoOn;
                 inkView.setLassoMode(lassoOn);
                 updateLassoButton();
+                if (!lassoOn && inkView.hasPending()) {
+                    inkView.takePending();
+                    inkView.fullRefresh(restoreMode);
+                }
             }
         });
         bar2.addView(lassoButton, weight(1f));
@@ -223,6 +228,31 @@ public final class MainActivity extends Activity
             ((Button) bar2.getChildAt(i)).setTextSize(12f);
         }
         root.addView(bar2, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // Barra del lazo: solo se ve con Lazo activo. Se confirma con el dedo.
+        lassoBar = new LinearLayout(this);
+        lassoBar.setOrientation(LinearLayout.HORIZONTAL);
+        lassoBar.setBackgroundColor(Color.rgb(238, 238, 238));
+        lassoBar.setPadding(8, 0, 8, 6);
+        lassoBar.setGravity(Gravity.CENTER_VERTICAL);
+        lassoBar.addView(button("Crear tarea", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                createTaskFromLasso();
+            }
+        }), weight(1f));
+        lassoBar.addView(button("Cancelar", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cancelLasso();
+            }
+        }), weight(1f));
+        for (int i = 0; i < lassoBar.getChildCount(); i++) {
+            ((Button) lassoBar.getChildAt(i)).setTextSize(12f);
+        }
+        lassoBar.setVisibility(View.INVISIBLE);
+        root.addView(lassoBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         updateRefreshButtons();
 
@@ -354,12 +384,26 @@ public final class MainActivity extends Activity
             Toast.makeText(this, "No hay escritura dentro del lazo", Toast.LENGTH_SHORT).show();
             return;
         }
-        // La confirmacion ya se ha hecho sobre la hoja ("Crear tarea").
-        taskStore.add(selected, current.key());
+        // Con seleccion, se confirma con los botones de la barra del lazo.
+    }
+
+    private void createTaskFromLasso() {
+        List<Stroke> sel = inkView.takePending();
+        if (sel == null || sel.isEmpty()) {
+            Toast.makeText(this, "Haz primero un lazo alrededor de lo escrito", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        taskStore.add(sel, current.key());
         Toast.makeText(this, "Tarea a\u00f1adida al To Do", Toast.LENGTH_SHORT).show();
         lassoOn = false;
         inkView.setLassoMode(false);
         updateLassoButton();
+        inkView.fullRefresh(restoreMode);
+    }
+
+    private void cancelLasso() {
+        inkView.takePending();
+        inkView.fullRefresh(restoreMode);
     }
 
     @Override
@@ -386,6 +430,7 @@ public final class MainActivity extends Activity
     }
 
     private void updateLassoButton() {
+        lassoBar.setVisibility(lassoOn ? View.VISIBLE : View.INVISIBLE);
         lassoButton.setBackgroundColor(lassoOn ? Color.BLACK : Color.rgb(224, 224, 224));
         lassoButton.setTextColor(lassoOn ? Color.WHITE : Color.BLACK);
     }

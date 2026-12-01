@@ -11,8 +11,10 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import io.github.vwunofficial.ink.ViwoodsEinkMode;
 
@@ -28,11 +30,18 @@ public final class MainActivity extends Activity
     private Button clearButton;
     private Button autoButton;
     private Button modeButton;
+    private Button lassoButton;
+    private Button undoTaskButton;
+    private TaskStore taskStore;
+    private boolean lassoOn;
+    private long lastDoneTask;
 
     // refresco completo (experimental): cada cuantos cambios de pagina, y modo al que se vuelve
     private static final int[] AUTO_STEPS = {0, 5, 3, 1};
     private SharedPreferences prefs;
     private int autoEvery;
+    private int sideAction = 1;
+    private Button sideButton;
     private ViwoodsEinkMode restoreMode = ViwoodsEinkMode.FAST;
     private int pageChanges;
     private PageRef shown;
@@ -46,8 +55,10 @@ public final class MainActivity extends Activity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new PageStore(getFilesDir());
+        taskStore = new TaskStore(getFilesDir());
         prefs = getPreferences(MODE_PRIVATE);
         autoEvery = prefs.getInt("autoEvery", 0);
+        sideAction = prefs.getInt("sideAction", 1);
         restoreMode = "GL16".equals(prefs.getString("restoreMode", "FAST"))
                 ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
 
@@ -157,12 +168,64 @@ public final class MainActivity extends Activity
             }
         });
         bar2.addView(modeButton, weight(1f));
+        lassoButton = button("Lazo", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                lassoOn = !lassoOn;
+                inkView.setLassoMode(lassoOn);
+                updateLassoButton();
+            }
+        });
+        bar2.addView(lassoButton, weight(1f));
+        sideButton = button("", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sideAction = (sideAction + 1) % 4;
+                prefs.edit().putInt("sideAction", sideAction).apply();
+                inkView.setSideAction(sideAction);
+                updateSideButton();
+            }
+        });
+        sideButton.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                inkView.stopInk();
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("\u00daltimo evento del l\u00e1piz")
+                        .setMessage(inkView.penDiagnostics())
+                        .setPositiveButton("Cerrar", null)
+                        .setOnDismissListener(new DialogInterface.OnDismissListener() {
+                            @Override
+                            public void onDismiss(DialogInterface d) {
+                                if (resumed) {
+                                    inkView.startInk();
+                                }
+                            }
+                        })
+                        .show();
+                return true;
+            }
+        });
+        bar2.addView(sideButton, weight(1f));
+        undoTaskButton = button("\u21a9 Tarea", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                undoTask();
+            }
+        });
+        undoTaskButton.setEnabled(false);
+        bar2.addView(undoTaskButton, weight(1f));
+        for (int i = 0; i < bar2.getChildCount(); i++) {
+            ((Button) bar2.getChildAt(i)).setTextSize(12f);
+        }
         root.addView(bar2, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         updateRefreshButtons();
 
-        inkView = new InkPageView(this, store);
+        inkView = new InkPageView(this, store, taskStore);
         inkView.setListener(this);
+        inkView.setSideAction(sideAction);
+        updateSideButton();
         root.addView(inkView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -215,6 +278,11 @@ public final class MainActivity extends Activity
                 break;
         }
         boolean changed = !page.equals(shown);
+        if (changed && lassoOn) {
+            lassoOn = false;
+            inkView.setLassoMode(false);
+            updateLassoButton();
+        }
         shown = page;
         inkView.setPage(page, ctxDate, lastTodo);
         updateBar();
@@ -232,7 +300,7 @@ public final class MainActivity extends Activity
         boolean hasSheets = p != null || n != null;
         sheetBar.setVisibility(hasSheets ? View.VISIBLE : View.INVISIBLE);
         if (hasSheets) {
-            boolean nextExists = n != null && store.exists(n.key());
+            boolean nextExists = n != null && inkView.sheetExists(n);
             prevSheet.setEnabled(p != null);
             nextSheet.setEnabled(n != null && (nextExists || inkView.hasContent()));
             nextSheet.setText(nextExists ? "Hoja ›" : "+ Hoja");
@@ -249,7 +317,7 @@ public final class MainActivity extends Activity
                     break;
                 default:
                     idx = current.n;
-                    total = Math.max(idx, store.seqCount(current.seqPrefix()));
+                    total = Math.max(idx, inkView.todoSheetCount());
                     break;
             }
             sheetLabel.setText(idx + "/" + total);
@@ -257,6 +325,69 @@ public final class MainActivity extends Activity
         boolean inkable = current.inkable();
         undoButton.setEnabled(inkable && inkView.strokeCount() > 0);
         clearButton.setEnabled(inkable && inkView.hasContent());
+    }
+
+    // ------------------------------------------------------------------ tareas y lazo
+
+    @Override
+    public void onLassoSelected(final List<Stroke> selected) {
+        if (selected.isEmpty()) {
+            Toast.makeText(this, "No hay escritura dentro del lazo", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        inkView.stopInk();
+        new AlertDialog.Builder(this)
+                .setMessage("\u00bfCrear una tarea con la escritura seleccionada?")
+                .setPositiveButton("Crear tarea", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        taskStore.add(selected, current.key());
+                        Toast.makeText(MainActivity.this, "Tarea a\u00f1adida al To Do",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .setOnDismissListener(new DialogInterface.OnDismissListener() {
+                    @Override
+                    public void onDismiss(DialogInterface dialog) {
+                        lassoOn = false;
+                        inkView.setLassoMode(false);
+                        updateLassoButton();
+                        if (resumed) {
+                            inkView.startInk();
+                        }
+                    }
+                })
+                .show();
+    }
+
+    @Override
+    public void onCompleteTask(long taskId) {
+        if (taskStore.setDone(taskId, true)) {
+            lastDoneTask = taskId;
+            undoTaskButton.setEnabled(true);
+            inkView.refreshPage();
+        }
+    }
+
+    private void undoTask() {
+        if (lastDoneTask != 0L) {
+            taskStore.setDone(lastDoneTask, false);
+            lastDoneTask = 0L;
+            undoTaskButton.setEnabled(false);
+            inkView.refreshPage();
+        }
+    }
+
+    private void updateSideButton() {
+        sideButton.setText(sideAction == 0 ? "Lateral: nada"
+                : sideAction == 1 ? "Lateral: lazo"
+                : sideAction == 2 ? "Lateral: borrar" : "Lateral: resaltar");
+    }
+
+    private void updateLassoButton() {
+        lassoButton.setBackgroundColor(lassoOn ? Color.BLACK : Color.rgb(224, 224, 224));
+        lassoButton.setTextColor(lassoOn ? Color.WHITE : Color.BLACK);
     }
 
     private void updateRefreshButtons() {

@@ -2,6 +2,8 @@ package io.github.vwunofficial.agenda;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -103,6 +105,24 @@ final class StrokeRenderer {
         return p;
     }
 
+    /** Un trazo con presion negativa es un resaltado: gris ancho que se multiplica con lo de debajo. */
+    static final float HIGHLIGHT = -1f;
+    private static Paint hlPaint;
+
+    private static Paint highlightPaint() {
+        if (hlPaint == null) {
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(0xFFC4C4C4);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeWidth(18f);
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.MULTIPLY));
+            hlPaint = p;
+        }
+        return hlPaint;
+    }
+
     static float widthFor(float pressure) {
         float p = Math.max(0.65f, Math.min(1.9f, pressure + 0.35f));
         return 3.5f * p;
@@ -111,6 +131,10 @@ final class StrokeRenderer {
     /** Segmento en pixeles de pantalla. */
     static void drawSegment(Canvas c, Paint paint, float x1, float y1, float x2, float y2,
                             float pressure) {
+        if (pressure < 0f) {
+            c.drawLine(x1, y1, x2, y2, highlightPaint());
+            return;
+        }
         paint.setStrokeWidth(widthFor(pressure));
         c.drawLine(x1, y1, x2, y2, paint);
     }
@@ -241,6 +265,31 @@ final class PageStore {
         for (int i = n + 1; i <= count; i++) {
             file(prefix + i).renameTo(file(prefix + (i - 1)));
         }
+    }
+
+    /** Mayor numero de hoja existente con ese prefijo (0 si no hay ninguna). */
+    synchronized int maxIndex(String prefix) {
+        String[] names = dir.list();
+        int max = 0;
+        if (names == null) {
+            return 0;
+        }
+        for (String name : names) {
+            if (name.startsWith(prefix) && name.endsWith(".ink")) {
+                try {
+                    max = Math.max(max, Integer.parseInt(
+                            name.substring(prefix.length(), name.length() - 4)));
+                } catch (NumberFormatException ignored) {
+                    // archivo ajeno: se ignora
+                }
+            }
+        }
+        return max;
+    }
+
+    /** Filas ocupadas (escritura libre o casilla a mano) de una hoja del To Do. */
+    boolean[] todoOccupancy(int sheet) {
+        return TodoLayout.occupancy(load("todo_" + sheet));
     }
 
     /** Dias que tienen la hoja del dia o alguna hoja de notas con contenido. */

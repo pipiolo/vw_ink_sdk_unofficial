@@ -332,13 +332,37 @@ final class Geometry {
         if (lasso == null || lasso.count < 8) {
             return out;
         }
+        // poligono simplificado (puntos a >= 2 unidades) y su caja: la seleccion es mucho mas rapida
+        float[] poly = new float[lasso.count * 3];
+        int pn = 0;
+        float minX = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        for (int i = 0; i < lasso.count; i++) {
+            float x = lasso.pts[i * 3];
+            float y = lasso.pts[i * 3 + 1];
+            if (pn == 0 || Math.abs(x - poly[(pn - 1) * 3]) + Math.abs(y - poly[(pn - 1) * 3 + 1]) >= 2f
+                    || i == lasso.count - 1) {
+                poly[pn * 3] = x;
+                poly[pn * 3 + 1] = y;
+                pn++;
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y);
+                maxY = Math.max(maxY, y);
+            }
+        }
         for (Stroke s : strokes) {
             if (s.count == 0) {
                 continue;
             }
             int in = 0;
             for (int i = 0; i < s.count; i++) {
-                if (inside(lasso.pts, lasso.count, s.pts[i * 3], s.pts[i * 3 + 1])) {
+                float px = s.pts[i * 3];
+                float py = s.pts[i * 3 + 1];
+                if (px >= minX && px <= maxX && py >= minY && py <= maxY
+                        && inside(poly, pn, px, py)) {
                     in++;
                 }
             }

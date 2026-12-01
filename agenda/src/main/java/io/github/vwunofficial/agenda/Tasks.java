@@ -326,37 +326,6 @@ final class Geometry {
         return in;
     }
 
-    /** Distancia de un punto a un segmento. */
-    static float distToSegment(float px, float py, float ax, float ay, float bx, float by) {
-        float dx = bx - ax;
-        float dy = by - ay;
-        float l2 = dx * dx + dy * dy;
-        float t = l2 == 0f ? 0f : ((px - ax) * dx + (py - ay) * dy) / l2;
-        t = Math.max(0f, Math.min(1f, t));
-        float cx = ax + t * dx;
-        float cy = ay + t * dy;
-        return (float) Math.hypot(px - cx, py - cy);
-    }
-
-    /** El segmento del borrador (a-b, radio r) toca el trazo: algun punto o punto medio queda a menos de r. */
-    static boolean touches(Stroke s, float ax, float ay, float bx, float by, float r) {
-        for (int i = 0; i < s.count; i++) {
-            float x = s.pts[i * 3];
-            float y = s.pts[i * 3 + 1];
-            if (distToSegment(x, y, ax, ay, bx, by) <= r) {
-                return true;
-            }
-            if (i + 1 < s.count) {
-                float mx = (x + s.pts[i * 3 + 3]) / 2f;
-                float my = (y + s.pts[i * 3 + 4]) / 2f;
-                if (distToSegment(mx, my, ax, ay, bx, by) <= r) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     /** Trazos con al menos la mitad de sus puntos dentro del lazo. Lazos de menos de 8 puntos se ignoran. */
     static List<Stroke> select(List<Stroke> strokes, Stroke lasso) {
         List<Stroke> out = new ArrayList<>();

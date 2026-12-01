@@ -98,6 +98,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private boolean erasing;
     private float eraseX;
     private float eraseY;
+    private volatile boolean sideHeld;
+    private volatile boolean keyHeld;
+    private volatile String sysDiag = "ning\u00fan evento";
+    private volatile String keyDiag = "ninguna tecla";
     private volatile String penDiag = "Sin datos: toca la hoja con el l\u00e1piz";
     private float lastX;
     private float lastY;
@@ -470,7 +474,31 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     String penDiagnostics() {
-        return penDiag;
+        return penDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
+    }
+
+    /** Boton del lapiz segun los eventos normales de Android (toque o lapiz en el aire). */
+    private void noteButtons(MotionEvent e) {
+        int b = e.getButtonState();
+        sideHeld = (b & 0x66) != 0;
+        sysDiag = "acci\u00f3n " + e.getActionMasked() + ", herramienta " + e.getToolType(0)
+                + ", botones " + b;
+    }
+
+    /** Tecla del lapiz (algunos modelos envian el boton como tecla). */
+    void noteKey(int code, boolean down) {
+        keyDiag = "c\u00f3digo " + code + (down ? " pulsada" : " soltada");
+        if (code >= 308 && code <= 310) {
+            keyHeld = down;
+        }
+    }
+
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent e) {
+        if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
+            noteButtons(e);
+        }
+        return super.onGenericMotionEvent(e);
     }
 
     void setLassoMode(boolean on) {
@@ -642,6 +670,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     public boolean onTouchEvent(MotionEvent e) {
         // Solo el dedo: el lapiz llega por el canal de tinta y se trata alli.
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
+            noteButtons(e);
             return true;
         }
         int action = e.getActionMasked();
@@ -716,7 +745,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 int m = 0;
                 if (event.toolType == 4) {
                     m = 2;
-                } else if (sideAction != 0 && ((event.buttonState & 0x66) != 0 || (event.actionButton & 0x66) != 0)) {
+                } else if (sideAction != 0 && ((event.buttonState & 0x66) != 0 || (event.actionButton & 0x66) != 0
+                        || sideHeld || keyHeld)) {
                     m = sideAction;
                 }
                 penMode = m;

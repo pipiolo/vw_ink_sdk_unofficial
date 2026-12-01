@@ -75,6 +75,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private Canvas bitmapCanvas;
     private float scale = 1f;
     private float offX = 0f;
+    private int leftInset = 0;
 
     private PageRef ref;
     private LocalDate navCtx = LocalDate.now();
@@ -438,14 +439,20 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    /** Hueco reservado a la izquierda (columna de iconos): la hoja se desplaza a la derecha. */
+    public void setLeftInset(int px) {
+        leftInset = Math.max(0, px);
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         if (w <= 0 || h <= 0) {
             return;
         }
         synchronized (lock) {
-            scale = Math.min(w / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
-            offX = (w - StrokeRenderer.PAGE_W * scale) / 2f;
+            int aw = Math.max(1, w - leftInset);
+            scale = Math.min(aw / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
+            offX = leftInset + (aw - StrokeRenderer.PAGE_W * scale) / 2f;
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             bitmapCanvas = new Canvas(bitmap);
             redrawLocked();

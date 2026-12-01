@@ -98,6 +98,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private int sideAction = 1;
     private float lassoDist;
     private List<Stroke> pendingSel;
+    private static final long PENDING_DELAY_MS = 1000L;
+    private Runnable showPendingRunnable = new Runnable() {
+        @Override
+        public void run() {
+        }
+    };
     private final RectF pendOk = new RectF();
     private final RectF pendCancel = new RectF();
     private final Paint ovFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -340,6 +346,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             current = null;
             strokeActive = false;
             pendingSel = null;
+            main.removeCallbacks(showPendingRunnable);
             redrawLocked();
         }
         persisted = pd != null;
@@ -527,6 +534,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             lastX = e.x;
             lastY = e.y;
             lassoDist = 0f;
+            main.removeCallbacks(showPendingRunnable);
             setDirty(e.x, e.y, e.x, e.y);
         } else if (e.actionType == ViwoodsInkAction.MOVE) {
             lasso.add(e.x, e.y, e.pressure);
@@ -574,32 +582,26 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                         }
                     });
                 } else {
-                    // los botones se dibujan sobre lo que ya hay y solo se refresca esa zona
-                    pendingSel = sel;
-                    Rect ov = drawPendingOverlay();
-                    if (ov != null) {
-                        ov.union(dirty);
-                        dirty.set(ov);
-                        // el canal rapido no siempre refresca al soltar el lapiz: se fuerza en la zona de los botones
-                        final Rect area = new Rect(ov);
-                        main.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (controller.isRunning() && !area.isEmpty()) {
-                                    controller.renderNow(area);
+                    // se espera un segundo antes de abrir los botones: el sistema aun no esta listo
+                    final PageRef at = ref;
+                    main.removeCallbacks(showPendingRunnable);
+                    showPendingRunnable = new Runnable() {
+                        @Override
+                        public void run() {
+                            Rect ov;
+                            synchronized (lock) {
+                                if (ref != at || lassoActive || strokeActive) {
+                                    return;
                                 }
-                                invalidate();
+                                pendingSel = sel;
+                                ov = drawPendingOverlay();
                             }
-                        });
-                        main.postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (controller.isRunning() && !area.isEmpty()) {
-                                    controller.renderNow(area);
-                                }
+                            if (ov != null) {
+                                refreshArea(ov);
                             }
-                        }, 120L);
-                    }
+                        }
+                    };
+                    main.postDelayed(showPendingRunnable, PENDING_DELAY_MS);
                 }
             } else {
                 dirty.setEmpty();
@@ -630,6 +632,23 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             t += seg;
             lassoDist += seg;
         }
+    }
+
+    /** Fuerza el refresco de una zona (dos veces, por si el primero se pierde). */
+    private void refreshArea(Rect r) {
+        final Rect area = new Rect(r);
+        if (controller.isRunning() && !area.isEmpty()) {
+            controller.renderNow(area);
+        }
+        invalidate();
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (controller.isRunning() && !area.isEmpty()) {
+                    controller.renderNow(area);
+                }
+            }
+        }, 150L);
     }
 
     /** Quita la seleccion pendiente y repinta (hilo principal). */
@@ -794,6 +813,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (ref == null || listener == null) {
             return;
         }
+        main.removeCallbacks(showPendingRunnable);
         synchronized (lock) {
             pendingSel = null;
         }

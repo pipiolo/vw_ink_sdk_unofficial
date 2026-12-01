@@ -352,30 +352,12 @@ public final class MainActivity extends Activity
             Toast.makeText(this, "No hay escritura dentro del lazo", Toast.LENGTH_SHORT).show();
             return;
         }
-        inkView.stopInk();
-        new AlertDialog.Builder(this)
-                .setMessage("\u00bfCrear una tarea con la escritura seleccionada?")
-                .setPositiveButton("Crear tarea", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        taskStore.add(selected, current.key());
-                        Toast.makeText(MainActivity.this, "Tarea a\u00f1adida al To Do",
-                                Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("Cancelar", null)
-                .setOnDismissListener(new DialogInterface.OnDismissListener() {
-                    @Override
-                    public void onDismiss(DialogInterface dialog) {
-                        lassoOn = false;
-                        inkView.setLassoMode(false);
-                        updateLassoButton();
-                        if (resumed) {
-                            inkView.startInk();
-                        }
-                    }
-                })
-                .show();
+        // La confirmacion ya se ha hecho sobre la hoja ("Crear tarea").
+        taskStore.add(selected, current.key());
+        Toast.makeText(this, "Tarea a\u00f1adida al To Do", Toast.LENGTH_SHORT).show();
+        lassoOn = false;
+        inkView.setLassoMode(false);
+        updateLassoButton();
     }
 
     @Override

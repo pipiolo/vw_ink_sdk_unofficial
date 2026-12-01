@@ -105,6 +105,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private long lassoLastNs;
     private long lassoMaxGapMs;
     private long lassoUpNs;
+    private ViwoodsEinkMode areaRestore = ViwoodsEinkMode.FAST;
     private volatile String refreshDiag = "";
     private volatile String lassoDiag = "ning\u00fan lazo todav\u00eda";
     private Runnable showPendingRunnable = new Runnable() {
@@ -489,6 +490,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Activa o desactiva el lazo: con el lapiz se dibuja la curva en lugar de escribir. */
     /** Accion del boton lateral del lapiz: 0 nada, 1 lazo, 3 resaltar. */
+    /** Modo al que se vuelve tras un refresco de zona (el mismo que usa el boton Refresco). */
+    void setRestoreMode(ViwoodsEinkMode m) {
+        areaRestore = m;
+    }
+
     void setSideAction(int a) {
         synchronized (lock) {
             sideAction = a;
@@ -669,7 +675,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
      */
     private void refreshArea(Rect r) {
         final Rect area = new Rect(r);
-        renderInSession(area, "1.\u00ba");
+        if (controller.isRunning() && !area.isEmpty()) {
+            // igual que el boton Refresco: modo GC, repintar y volver al modo de escritura
+            removeCallbacks(restoreRunnable);
+            pendingRestore = areaRestore;
+            controller.setDisplayMode(ViwoodsEinkMode.GC);
+            renderInSession(area, "1.\u00ba");
+            postDelayed(restoreRunnable, RESTORE_DELAY_MS);
+        }
         invalidate();
         main.postDelayed(new Runnable() {
             @Override

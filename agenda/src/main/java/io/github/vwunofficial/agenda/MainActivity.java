@@ -36,6 +36,7 @@ public final class MainActivity extends Activity
     private Button modeButton;
     private IconButton lassoButton;
     private IconButton undoTaskButton;
+    private IconButton penButton;
     private IconButton taskButton;
     private IconButton okButton;
     private IconButton cancelButton;
@@ -84,6 +85,7 @@ public final class MainActivity extends Activity
         inkView.setListener(this);
         inkView.setSideAction(sideAction);
         inkView.setRestoreMode(restoreMode);
+        inkView.setLeftInset((int) (cell * 0.8f));
         // Pantalla completa: la columna flota en el hueco lateral que deja la hoja.
         FrameLayout.LayoutParams inkLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
@@ -141,6 +143,13 @@ public final class MainActivity extends Activity
             }
         });
         menuBar.addView(undoButton, iconParams(cell, 0f));
+        penButton = icon(IconButton.PEN, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setLasso(false, false);
+            }
+        });
+        menuBar.addView(penButton, iconParams(cell, 0f));
         lassoButton = icon(IconButton.LASSO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -151,7 +160,11 @@ public final class MainActivity extends Activity
         taskButton = icon(IconButton.TASK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                setLasso(!(lassoOn && taskMode), true);
+                if (inkView.hasPending()) {
+                    createTaskFromLasso(); // ya hay un lazo hecho: se usa directamente
+                } else {
+                    setLasso(!(lassoOn && taskMode), true);
+                }
             }
         });
         menuBar.addView(taskButton, iconParams(cell, 0f));
@@ -295,6 +308,7 @@ public final class MainActivity extends Activity
 
         updateRefreshButtons();
         updateSideButton();
+        updateLassoButton();
         setContentView(root);
     }
 
@@ -472,6 +486,7 @@ public final class MainActivity extends Activity
     }
 
     private void updateLassoButton() {
+        penButton.setActive(!lassoOn);
         lassoButton.setActive(lassoOn && !taskMode);
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);

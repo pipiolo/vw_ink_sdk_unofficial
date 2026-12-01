@@ -107,12 +107,6 @@ final class StrokeRenderer {
 
     /** Un trazo con presion negativa es un resaltado: gris ancho que se multiplica con lo de debajo. */
     static final float HIGHLIGHT = -1f;
-    /** Un trazo de un solo punto con esta presion es la marca de "esto es una tarea". */
-    static final float TASK_MARK = -2f;
-
-    static boolean isMark(Stroke s) {
-        return s.count > 0 && s.pts[2] <= -1.5f;
-    }
     private static Paint hlPaint;
 
     private static Paint highlightPaint() {
@@ -151,16 +145,6 @@ final class StrokeRenderer {
             return;
         }
         float[] a = s.pts;
-        if (isMark(s)) {
-            // cuadrado con punto: marca de tarea
-            float x = a[0] * scale + offX;
-            float y = a[1] * scale + offY;
-            paint.setStrokeWidth(2.5f);
-            c.drawRect(x - 9f, y - 9f, x + 9f, y + 9f, paint);
-            paint.setStrokeWidth(8f);
-            c.drawLine(x, y, x, y, paint);
-            return;
-        }
         if (s.count == 1) {
             float x = a[0] * scale + offX;
             float y = a[1] * scale + offY;

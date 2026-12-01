@@ -108,9 +108,9 @@ final class StrokeRenderer {
     /** Un trazo con presion negativa es un resaltado: gris ancho que se multiplica con lo de debajo. */
     static final float HIGHLIGHT = -1f;
     /** Espesor del resaltado por nivel (el nivel va en la presion: -1, -2, -3). */
-    private static final float[] HL_WIDTH = {18f, 30f, 44f};
+    private static final float[] HL_WIDTH = {18f, 30f, 44f, 12f, 60f};
     /** Multiplicador del boli por nivel (0 normal, 1 grueso, 2 fino): se guarda como presion + 10 * nivel. */
-    private static final float[] PEN_MUL = {1f, 1.8f, 0.6f};
+    private static final float[] PEN_MUL = {1f, 1.8f, 0.6f, 1.4f, 2.4f};
     private static Paint hlPaint;
 
     private static Paint highlightPaint() {
@@ -129,7 +129,7 @@ final class StrokeRenderer {
 
     static float widthFor(float pressure) {
         int lv = (int) (pressure / 10f);
-        lv = Math.max(0, Math.min(2, lv));
+        lv = Math.max(0, Math.min(4, lv));
         float p = Math.max(0.65f, Math.min(1.9f, pressure - 10f * lv + 0.35f));
         return 3.5f * p * PEN_MUL[lv];
     }
@@ -139,7 +139,7 @@ final class StrokeRenderer {
                             float pressure) {
         if (pressure < 0f) {
             Paint hp = highlightPaint();
-            int lv = Math.max(0, Math.min(2, Math.round(-pressure) - 1));
+            int lv = Math.max(0, Math.min(4, Math.round(-pressure) - 1));
             hp.setStrokeWidth(HL_WIDTH[lv]);
             c.drawLine(x1, y1, x2, y2, hp);
             return;

@@ -599,9 +599,9 @@ final class Templates {
 
     /** Dibuja la escritura de una tarea en una fila: apoyada en la linea y reducida si no cabe. */
     private void drawTask(Task t, float x0, float baseline) {
-        float sc = Math.min(1f, Math.min(544f / t.w, 23f / t.h));
+        float sc = Math.min(1.25f, Math.min(544f / t.w, 31f / t.h));
         float y0 = baseline - t.h * sc;
-        float wf = Math.max(0.5f, sc);
+        float wf = Math.max(0.75f, sc);
         for (Stroke st : t.strokes) {
             if (st.count == 0) {
                 continue;

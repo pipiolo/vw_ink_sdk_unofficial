@@ -13,7 +13,7 @@ import android.view.View;
 final class IconButton extends View {
     static final int MENU = 0, TODAY = 1, PREV = 2, NEXT = 3, UNDO = 4, LASSO = 5,
             TASK_UNDO = 6, REFRESH = 7, SETTINGS = 8, TRASH = 9, TASK = 10, CHECK = 11,
-            CROSS = 12;
+            CROSS = 12, PEN = 13;
 
     private final int kind;
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -153,6 +153,17 @@ final class IconButton extends View {
                 c.drawLine(cx - r * 0.8f, cy - r * 0.8f, cx + r * 0.8f, cy + r * 0.8f, line);
                 c.drawLine(cx + r * 0.8f, cy - r * 0.8f, cx - r * 0.8f, cy + r * 0.8f, line);
                 line.setStrokeWidth(line.getStrokeWidth() / 1.6f);
+                break;
+            case PEN:
+                path.reset();
+                path.moveTo(cx - r, cy + r);
+                path.lineTo(cx - r * 0.85f, cy + r * 0.35f);
+                path.lineTo(cx + r * 0.55f, cy - r * 1.0f);
+                path.lineTo(cx + r * 1.0f, cy - r * 0.55f);
+                path.lineTo(cx - r * 0.35f, cy + r * 0.85f);
+                path.close();
+                c.drawPath(path, line);
+                c.drawLine(cx - r * 0.85f, cy + r * 0.35f, cx - r * 0.35f, cy + r * 0.85f, line);
                 break;
             case TRASH:
                 c.drawLine(cx - r, cy - r * 0.6f, cx + r, cy - r * 0.6f, line);

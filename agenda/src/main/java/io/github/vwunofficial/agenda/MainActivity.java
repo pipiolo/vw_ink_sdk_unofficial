@@ -74,7 +74,7 @@ public final class MainActivity extends Activity
                 ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
 
         final float d = getResources().getDisplayMetrics().density;
-        final int cell = (int) (44 * d);
+        final int cell = (int) (40 * d);
 
         // La hoja ocupa toda la pantalla; el menu y el tirador flotan encima.
         FrameLayout root = new FrameLayout(this);
@@ -84,8 +84,10 @@ public final class MainActivity extends Activity
         inkView.setListener(this);
         inkView.setSideAction(sideAction);
         inkView.setRestoreMode(restoreMode);
-        root.addView(inkView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // Pantalla completa: la columna flota en el hueco lateral que deja la hoja.
+        FrameLayout.LayoutParams inkLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        root.addView(inkView, inkLp);
 
         // Menu superior de iconos (se muestra/oculta con el tirador de la izquierda).
         menuBar = new LinearLayout(this);
@@ -523,7 +525,7 @@ public final class MainActivity extends Activity
     }
 
     private static LinearLayout.LayoutParams iconParams(int cell, float w) {
-        return new LinearLayout.LayoutParams(0, cell, w);
+        return new LinearLayout.LayoutParams(cell, cell);
     }
 
     private GradientDrawable panel() {

@@ -167,6 +167,7 @@ public final class MainActivity extends Activity
                 restoreMode = restoreMode == ViwoodsEinkMode.FAST
                         ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
                 prefs.edit().putString("restoreMode", restoreMode.name()).apply();
+                inkView.setRestoreMode(restoreMode);
                 updateRefreshButtons();
             }
         });
@@ -229,6 +230,7 @@ public final class MainActivity extends Activity
         inkView.setListener(this);
         inkView.setSideAction(sideAction);
         updateSideButton();
+        inkView.setRestoreMode(restoreMode);
         root.addView(inkView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 

@@ -613,7 +613,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                             synchronized (lock) {
                                 redrawLocked();
                             }
-                            refreshArea(lbEmpty);
+                            pushFullRefresh();
                             if (listener != null) {
                                 listener.onLassoSelected(sel);
                             }
@@ -642,12 +642,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                             long drawnMs = (System.nanoTime() - lassoUpNs) / 1000000L;
                             lassoDiag = base + "\nbotones dibujados a los " + drawnMs + " ms de soltar";
                             if (ov != null) {
-                                // la zona incluye el lazo recien dibujado: asi el sistema cierra su escritura
-                                Rect whole;
-                                synchronized (lock) {
-                                    whole = new Rect(lastArea);
-                                }
-                                refreshArea(whole);
+                                refreshArea(ov);
                             }
                         }
                     };
@@ -747,11 +742,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             area = new Rect(lastArea);
         }
         if (refresh) {
-            if (area.isEmpty()) {
-                pushFullRefresh();
-            } else {
-                refreshArea(area);
-            }
+            pushFullRefresh();
         }
     }
 
@@ -817,6 +808,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         ovText.setColor(Color.BLACK);
         ovText.setTextSize(30f);
         ovText.setTextAlign(Paint.Align.CENTER);
+        // marco de la seleccion
+        bitmapCanvas.drawRect(minX - 8f, minY - 8f, maxX + 8f, maxY + 8f, ovLine);
         float bw = 230f;
         float bh = 70f;
         float w = bitmap.getWidth();
@@ -834,9 +827,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovFill);
         bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovLine);
         bitmapCanvas.drawText("Cancelar", pendCancel.centerX(), pendCancel.centerY() + 10f, ovText);
-        return new Rect(Math.max(0, (int) pendOk.left - 4), Math.max(0, (int) pendOk.top - 4),
-                Math.min(bitmap.getWidth(), (int) pendCancel.right + 4),
-                Math.min(bitmap.getHeight(), (int) pendCancel.bottom + 4));
+        return new Rect(Math.max(0, (int) Math.min(minX - 12f, pendOk.left) - 2),
+                Math.max(0, (int) Math.min(minY - 12f, pendOk.top) - 2),
+                Math.min(bitmap.getWidth(), (int) Math.max(maxX + 12f, pendCancel.right) + 2),
+                Math.min(bitmap.getHeight(), (int) Math.max(maxY + 12f, pendCancel.bottom) + 2));
     }
 
     // ------------------------------------------------------------------ toques (vinculos)

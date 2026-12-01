@@ -557,12 +557,31 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 setDirty(e.x, e.y, b.firstX(), b.firstY());
                 lassoActive = false;
                 lasso = null;
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        finishLasso(b);
+                pendingSel = null;
+                final List<Stroke> sel = Geometry.select(strokes, b.build(scale, offX, 0f));
+                if (sel.isEmpty()) {
+                    // nada dentro: se quita la curva y se avisa
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            synchronized (lock) {
+                                redrawLocked();
+                            }
+                            pushFullRefresh();
+                            if (listener != null) {
+                                listener.onLassoSelected(sel);
+                            }
+                        }
+                    });
+                } else {
+                    // los botones se dibujan sobre lo que ya hay y solo se refresca esa zona
+                    pendingSel = sel;
+                    Rect ov = drawPendingOverlay();
+                    if (ov != null) {
+                        ov.union(dirty);
+                        dirty.set(ov);
                     }
-                });
+                }
             } else {
                 dirty.setEmpty();
             }
@@ -594,41 +613,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
-    /** Hilo principal: la seleccion se calcula en otro hilo y los botones se dibujan sobre la hoja. */
-    private void finishLasso(StrokeBuilder b) {
-        final List<Stroke> copy;
-        final Stroke poly;
-        synchronized (lock) {
-            pendingSel = null;
-            redrawLocked();
-            copy = new ArrayList<>(strokes);
-            poly = b.build(scale, offX, 0f);
-        }
-        pushFullRefresh();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final List<Stroke> sel = Geometry.select(copy, poly);
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (sel.isEmpty()) {
-                            if (listener != null) {
-                                listener.onLassoSelected(sel);
-                            }
-                            return;
-                        }
-                        synchronized (lock) {
-                            pendingSel = sel;
-                            redrawLocked();
-                        }
-                        pushFullRefresh();
-                    }
-                });
-            }
-        }).start();
-    }
-
     /** Quita la seleccion pendiente y repinta (hilo principal). */
     private void clearPending() {
         synchronized (lock) {
@@ -642,9 +626,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     /** Botones "Crear tarea" / "Cancelar" bajo la escritura seleccionada. Bajo lock. */
-    private void drawPendingOverlay() {
+    private Rect drawPendingOverlay() {
         if (pendingSel == null || bitmapCanvas == null) {
-            return;
+            return null;
         }
         float minX = Float.MAX_VALUE;
         float maxX = -Float.MAX_VALUE;
@@ -687,6 +671,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovFill);
         bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovLine);
         bitmapCanvas.drawText("Cancelar", pendCancel.centerX(), pendCancel.centerY() + 10f, ovText);
+        return new Rect(Math.max(0, (int) Math.min(minX - 12f, pendOk.left) - 2),
+                Math.max(0, (int) Math.min(minY - 12f, pendOk.top) - 2),
+                Math.min(bitmap.getWidth(), (int) Math.max(maxX + 12f, pendCancel.right) + 2),
+                Math.min(bitmap.getHeight(), (int) Math.max(maxY + 12f, pendCancel.bottom) + 2));
     }
 
     // ------------------------------------------------------------------ toques (vinculos)

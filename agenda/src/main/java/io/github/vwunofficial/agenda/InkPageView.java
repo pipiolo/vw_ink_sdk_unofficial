@@ -23,6 +23,7 @@ import io.github.vwunofficial.ink.ViwoodsInkAction;
 import io.github.vwunofficial.ink.ViwoodsInkConfig;
 import io.github.vwunofficial.ink.ViwoodsEinkMode;
 import io.github.vwunofficial.ink.ViwoodsInkController;
+import io.github.vwunofficial.ink.ViwoodsInkRenderResult;
 import io.github.vwunofficial.ink.ViwoodsInkEvent;
 import io.github.vwunofficial.ink.ViwoodsInkLogger;
 import io.github.vwunofficial.ink.ViwoodsInkRenderer;
@@ -98,12 +99,13 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private int sideAction = 1;
     private float lassoDist;
     private List<Stroke> pendingSel;
-    private static final long PENDING_DELAY_MS = 1000L;
+    private static final long PENDING_DELAY_MS = 200L;
     // medidas del ultimo lazo (para el cuadro de diagnostico)
     private int lassoPts;
     private long lassoLastNs;
     private long lassoMaxGapMs;
     private long lassoUpNs;
+    private volatile String refreshDiag = "";
     private volatile String lassoDiag = "ning\u00fan lazo todav\u00eda";
     private Runnable showPendingRunnable = new Runnable() {
         @Override
@@ -494,7 +496,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     String penDiagnostics() {
-        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
+        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n" + refreshDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
     }
 
     /** Boton del lapiz segun los eventos normales de Android (toque o lapiz en el aire). */
@@ -661,21 +663,37 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
-    /** Fuerza el refresco de una zona (dos veces, por si el primero se pierde). */
+    /**
+     * Fuerza el refresco de una zona dentro de una sesion de escritura (beginStroke / endStroke),
+     * que es la unica forma en que el sistema de tinta la pinta sin esperar a un toque.
+     */
     private void refreshArea(Rect r) {
         final Rect area = new Rect(r);
-        if (controller.isRunning() && !area.isEmpty()) {
-            controller.renderNow(area);
-        }
+        renderInSession(area, "1.\u00ba");
         invalidate();
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (controller.isRunning() && !area.isEmpty()) {
-                    controller.renderNow(area);
-                }
+                renderInSession(area, "2.\u00ba");
             }
         }, 150L);
+    }
+
+    private void renderInSession(Rect area, String label) {
+        synchronized (lock) {
+            if (strokeActive || lassoActive) {
+                return;
+            }
+        }
+        if (!controller.isRunning() || area.isEmpty()) {
+            return;
+        }
+        boolean began = controller.beginStroke();
+        ViwoodsInkRenderResult res = controller.renderNow(area);
+        boolean ended = controller.endStroke();
+        refreshDiag = label + " refresco: inicio " + began + ", "
+                + (res == null ? "sin resultado" : res.status + (res.detail.isEmpty() ? "" : " (" + res.detail + ")"))
+                + ", fin " + ended;
     }
 
     /** Quita la seleccion pendiente y repinta (hilo principal). */

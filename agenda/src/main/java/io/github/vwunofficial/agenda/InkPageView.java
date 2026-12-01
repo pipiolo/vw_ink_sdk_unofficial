@@ -891,7 +891,28 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (action == MotionEvent.ACTION_DOWN) {
             downX = e.getX();
             downY = e.getY();
+            lastCx = downX;
+            lastCy = downY;
+            maxPointers = 1;
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            maxPointers = Math.max(maxPointers, e.getPointerCount());
+            downX = centroidX(e);
+            downY = centroidY(e);
+            lastCx = downX;
+            lastCy = downY;
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            lastCx = centroidX(e);
+            lastCy = centroidY(e);
         } else if (action == MotionEvent.ACTION_UP) {
+            if (maxPointers >= 2) {
+                // Dos dedos hacia arriba/abajo: hoja anterior/siguiente (notas o To Do).
+                float dx = lastCx - downX;
+                float dy = lastCy - downY;
+                if (Math.abs(dy) >= swipeMin && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                    swipe(dy < 0f, false);
+                }
+                return true;
+            }
             float dx = e.getX() - downX;
             float dy = e.getY() - downY;
             float ax = Math.abs(dx);
@@ -901,8 +922,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 performClick();
             } else if (ax >= swipeMin && ax > ay * 1.5f) {
                 swipe(dx < 0f, true);
-            } else if (ay >= swipeMin && ay > ax * 1.5f) {
-                swipe(dy < 0f, false);
             }
         }
         return true;
@@ -937,6 +956,26 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             flushSave();
             listener.onNavigate(target);
         }
+    }
+
+    private float lastCx;
+    private float lastCy;
+    private int maxPointers;
+
+    private static float centroidX(MotionEvent e) {
+        float sum = 0f;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            sum += e.getX(i);
+        }
+        return sum / e.getPointerCount();
+    }
+
+    private static float centroidY(MotionEvent e) {
+        float sum = 0f;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            sum += e.getY(i);
+        }
+        return sum / e.getPointerCount();
     }
 
     @Override

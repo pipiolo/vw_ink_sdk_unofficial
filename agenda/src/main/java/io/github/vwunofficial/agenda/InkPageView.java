@@ -81,6 +81,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private LocalDate navCtx = LocalDate.now();
     private int lastTodo = 1;
     private List<Stroke> strokes = new ArrayList<>();
+    // historial para deshacer: {Stroke} = trazo anadido; {List<Stroke>, List<Integer>} = trazos borrados
+    private final ArrayList<Object[]> hist = new ArrayList<>();
     private long checks;
     private Set<LocalDate> inkDays = Collections.emptySet();
     private List<Hotspot> hotspots = new ArrayList<>();
@@ -98,6 +100,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     // lapiz: 0 escribir, 1 lazo, 3 resaltar (se fija al empezar cada trazo)
     private int penMode;
     private int sideAction = 1;
+    // herramienta elegida en el menu (0 boli, 3 resaltador) y espesores (0 normal, 1 grueso, 2 fino)
+    private int toolMode;
+    private int penLevel;
+    private int hlLevel;
+    private boolean eraserEnabled = true;
     private float lassoDist;
     private List<Stroke> pendingSel;
     private static final long PENDING_DELAY_MS = 200L;
@@ -285,13 +292,38 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    /** Deshace la ultima accion (escribir o borrar). Sin historial, quita el ultimo trazo. */
+    @SuppressWarnings("unchecked")
+    private void undoOneLocked() {
+        if (hist.isEmpty()) {
+            strokes.remove(strokes.size() - 1);
+            return;
+        }
+        Object[] h = hist.remove(hist.size() - 1);
+        if (h.length == 1) {
+            strokes.remove((Stroke) h[0]);
+        } else {
+            ArrayList<Stroke> rs = (ArrayList<Stroke>) h[0];
+            ArrayList<Integer> ri = (ArrayList<Integer>) h[1];
+            for (int i = rs.size() - 1; i >= 0; i--) { // indices de menor a mayor
+                strokes.add(Math.min(ri.get(i), strokes.size()), rs.get(i));
+            }
+        }
+    }
+
+    boolean canUndo() {
+        synchronized (lock) {
+            return !strokes.isEmpty() || !hist.isEmpty();
+        }
+    }
+
     void undo() {
         boolean nowEmpty;
         synchronized (lock) {
-            if (strokes.isEmpty()) {
+            if (strokes.isEmpty() && hist.isEmpty()) {
                 return;
             }
-            strokes.remove(strokes.size() - 1);
+            undoOneLocked();
             redrawLocked();
             nowEmpty = strokes.isEmpty() && checks == 0L;
         }
@@ -308,6 +340,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     void clearPage() {
         synchronized (lock) {
             strokes.clear();
+            hist.clear();
             checks = 0L;
             current = null;
             strokeActive = false;
@@ -352,6 +385,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 ? store.daysWithInk() : Collections.<LocalDate>emptySet();
         synchronized (lock) {
             strokes = pd != null ? new ArrayList<>(pd.strokes) : new ArrayList<Stroke>();
+            hist.clear();
             checks = pd != null ? pd.checks : 0L;
             current = null;
             strokeActive = false;
@@ -499,6 +533,15 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     /** Modo al que se vuelve tras un refresco de zona (el mismo que usa el boton Refresco). */
     void setRestoreMode(ViwoodsEinkMode m) {
         areaRestore = m;
+    }
+
+    void setTool(int mode, int pen, int hl, boolean eraser) {
+        synchronized (lock) {
+            toolMode = mode == 3 ? 3 : 0;
+            penLevel = Math.max(0, Math.min(2, pen));
+            hlLevel = Math.max(0, Math.min(2, hl));
+            eraserEnabled = eraser;
+        }
     }
 
     void setSideAction(int a) {
@@ -917,17 +960,22 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             penDiag = "Herramienta: " + event.toolType + " (2 = l\u00e1piz)\nBot\u00f3n (estado): "
                     + event.buttonState + "\nBot\u00f3n (acci\u00f3n): " + event.actionButton;
             if (event.actionType == ViwoodsInkAction.DOWN || (!strokeActive && !lassoActive)) {
-                int m = 0;
+                int m = toolMode;
                 boolean button = (event.buttonState & 0x66) != 0 || (event.actionButton & 0x66) != 0
                         || sideHeld || keyHeld;
                 if (button && sideAction != 0) {
                     m = sideAction;
+                } else if (!button && eraserEnabled && event.toolType == 4) {
+                    m = 4;
                 }
                 penMode = m;
             }
             if (ref != null && ref.inkable()) {
                 if (penMode == 1 || lassoMode) {
                     return lassoEvent(event);
+                }
+                if (penMode == 4) {
+                    return eraseEvent(event);
                 }
             }
             boolean draw = ref != null && ref.inkable();
@@ -955,7 +1003,78 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Presion a guardar: negativa si el trazo es un resaltado. */
     private float pr(ViwoodsInkEvent e) {
-        return penMode == 3 ? StrokeRenderer.HIGHLIGHT : e.pressure;
+        if (penMode == 3) {
+            return StrokeRenderer.HIGHLIGHT - hlLevel;
+        }
+        return Math.max(0f, Math.min(1f, e.pressure)) + 10f * penLevel;
+    }
+
+    /** Borrador del boton superior del lapiz: quita los trazos que toca. */
+    private Rect eraseEvent(ViwoodsInkEvent e) {
+        dirty.setEmpty();
+        if (e.isUpOrCancel() || strokes.isEmpty()) {
+            return dirty;
+        }
+        float px = (e.x - offX) / scale;
+        float py = e.y / scale;
+        float r = 16f / scale;
+        int removed = 0;
+        ArrayList<Stroke> remStrokes = new ArrayList<>();
+        ArrayList<Integer> remIdx = new ArrayList<>();
+        float l = Float.MAX_VALUE;
+        float t = Float.MAX_VALUE;
+        float rt = -Float.MAX_VALUE;
+        float b = -Float.MAX_VALUE;
+        for (int k = strokes.size() - 1; k >= 0; k--) {
+            Stroke s = strokes.get(k);
+            if (!touchesPoint(s, px, py, r)) {
+                continue;
+            }
+            for (int i = 0; i < s.count; i++) {
+                l = Math.min(l, s.pts[i * 3]);
+                rt = Math.max(rt, s.pts[i * 3]);
+                t = Math.min(t, s.pts[i * 3 + 1]);
+                b = Math.max(b, s.pts[i * 3 + 1]);
+            }
+            strokes.remove(k);
+            remStrokes.add(s);
+            remIdx.add(k);
+            removed++;
+        }
+        if (removed > 0) {
+            hist.add(new Object[] {remStrokes, remIdx});
+            if (hist.size() > 300) {
+                hist.remove(0);
+            }
+            redrawLocked();
+            int pad = 30;
+            dirty.set(Math.max(0, (int) (l * scale + offX) - pad),
+                    Math.max(0, (int) (t * scale) - pad),
+                    Math.min(getWidth(), (int) (rt * scale + offX) + pad),
+                    Math.min(getHeight(), (int) (b * scale) + pad));
+            main.post(strokeCommitted);
+        }
+        return dirty;
+    }
+
+    private static boolean touchesPoint(Stroke s, float px, float py, float r) {
+        float[] a = s.pts;
+        for (int i = 0; i < s.count; i++) {
+            float x1 = a[i * 3];
+            float y1 = a[i * 3 + 1];
+            float x2 = i + 1 < s.count ? a[(i + 1) * 3] : x1;
+            float y2 = i + 1 < s.count ? a[(i + 1) * 3 + 1] : y1;
+            float dx = x2 - x1;
+            float dy = y2 - y1;
+            float len2 = dx * dx + dy * dy;
+            float u = len2 == 0f ? 0f : Math.max(0f, Math.min(1f, ((px - x1) * dx + (py - y1) * dy) / len2));
+            float cx = x1 + u * dx - px;
+            float cy = y1 + u * dy - py;
+            if (cx * cx + cy * cy <= r * r) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void beginStroke(ViwoodsInkEvent e, boolean draw) {
@@ -1012,6 +1131,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         Stroke s = b.build(scale, offX, 0f);
         if (s.count > 0) {
             strokes.add(s);
+            hist.add(new Object[] {s});
+            if (hist.size() > 300) {
+                hist.remove(0);
+            }
             if (pendingSel != null) {
                 pendingSel = null;
                 redrawLocked();

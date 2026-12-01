@@ -98,6 +98,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private int penMode;
     private int sideAction = 1;
     private float lassoDist;
+    private final Rect lassoBounds = new Rect();
+    private boolean lassoBoundsSet;
+    private final Rect lastArea = new Rect();
     private List<Stroke> pendingSel;
     private static final long PENDING_DELAY_MS = 30L;
     // medidas del ultimo lazo (para el cuadro de diagnostico)
@@ -548,6 +551,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             lastX = e.x;
             lastY = e.y;
             lassoDist = 0f;
+            lassoBoundsSet = false;
             lassoPts = 1;
             lassoMaxGapMs = 0L;
             lassoLastNs = System.nanoTime();
@@ -602,13 +606,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 lassoDiag = base + "\n(botones a\u00fan no dibujados)";
                 if (sel.isEmpty()) {
                     // nada dentro: se quita la curva y se avisa
+                    final Rect lbEmpty = new Rect(lassoBounds);
                     main.post(new Runnable() {
                         @Override
                         public void run() {
                             synchronized (lock) {
                                 redrawLocked();
                             }
-                            pushFullRefresh();
+                            refreshArea(lbEmpty);
                             if (listener != null) {
                                 listener.onLassoSelected(sel);
                             }
@@ -617,6 +622,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 } else {
                     // se espera un segundo antes de abrir los botones: el sistema aun no esta listo
                     final PageRef at = ref;
+                    final Rect lb = new Rect(lassoBounds);
                     main.removeCallbacks(showPendingRunnable);
                     showPendingRunnable = new Runnable() {
                         @Override
@@ -628,6 +634,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                                 }
                                 pendingSel = sel;
                                 ov = drawPendingOverlay();
+                                lastArea.set(lb);
+                                if (ov != null) {
+                                    lastArea.union(ov);
+                                }
                             }
                             long drawnMs = (System.nanoTime() - lassoUpNs) / 1000000L;
                             lassoDiag = base + "\nbotones dibujados a los " + drawnMs + " ms de soltar";
@@ -649,6 +659,16 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Linea a trazos (8 px si, 8 px no) para que se vea que se esta usando el lazo. */
     private void dashLine(float x0, float y0, float x1, float y1) {
+        int bl = (int) Math.min(x0, x1) - 8;
+        int bt = (int) Math.min(y0, y1) - 8;
+        int br = (int) Math.max(x0, x1) + 8;
+        int bb = (int) Math.max(y0, y1) + 8;
+        if (!lassoBoundsSet) {
+            lassoBounds.set(bl, bt, br, bb);
+            lassoBoundsSet = true;
+        } else {
+            lassoBounds.union(bl, bt, br, bb);
+        }
         float len = (float) Math.hypot(x1 - x0, y1 - y0);
         float t = 0f;
         while (t < len) {
@@ -715,15 +735,58 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     /** Quita la seleccion pendiente y repinta (hilo principal). */
-    private void clearPending() {
+    private void clearPending(boolean refresh) {
+        Rect area;
         synchronized (lock) {
             if (pendingSel == null) {
                 return;
             }
             pendingSel = null;
             redrawLocked();
+            area = new Rect(lastArea);
         }
-        pushFullRefresh();
+        if (refresh) {
+            if (area.isEmpty()) {
+                pushFullRefresh();
+            } else {
+                refreshArea(area);
+            }
+        }
+    }
+
+    /** Pone la marca de tarea junto a la escritura seleccionada y repinta solo esa zona. */
+    void markAsTask(List<Stroke> sel) {
+        Rect area;
+        synchronized (lock) {
+            float minX = Float.MAX_VALUE;
+            float minY = Float.MAX_VALUE;
+            float maxY = -Float.MAX_VALUE;
+            for (Stroke s : sel) {
+                for (int i = 0; i < s.count; i++) {
+                    minX = Math.min(minX, s.pts[i * 3]);
+                    minY = Math.min(minY, s.pts[i * 3 + 1]);
+                    maxY = Math.max(maxY, s.pts[i * 3 + 1]);
+                }
+            }
+            if (minX == Float.MAX_VALUE || bitmapCanvas == null) {
+                return;
+            }
+            float mx = Math.max(12f, minX - 14f);
+            float my = (minY + maxY) / 2f;
+            Stroke mark = new Stroke(new float[]{mx, my, StrokeRenderer.TASK_MARK}, 1);
+            strokes.add(mark);
+            StrokeRenderer.draw(bitmapCanvas, penPaint, mark, scale, offX, 0f);
+            float px = mx * scale + offX;
+            float py = my * scale;
+            area = new Rect((int) px - 16, (int) py - 16, (int) px + 16, (int) py + 16);
+            if (!lastArea.isEmpty()) {
+                area.union(lastArea);
+            }
+            lastArea.setEmpty();
+        }
+        contentChanged();
+        refreshArea(area);
+        notifyState();
     }
 
     /** Botones "Crear tarea" / "Cancelar" bajo la escritura seleccionada. Bajo lock. */
@@ -753,8 +816,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         ovText.setColor(Color.BLACK);
         ovText.setTextSize(30f);
         ovText.setTextAlign(Paint.Align.CENTER);
-        // marco de la seleccion
-        bitmapCanvas.drawRect(minX - 8f, minY - 8f, maxX + 8f, maxY + 8f, ovLine);
         float bw = 230f;
         float bh = 70f;
         float w = bitmap.getWidth();
@@ -772,10 +833,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovFill);
         bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovLine);
         bitmapCanvas.drawText("Cancelar", pendCancel.centerX(), pendCancel.centerY() + 10f, ovText);
-        return new Rect(Math.max(0, (int) Math.min(minX - 12f, pendOk.left) - 2),
-                Math.max(0, (int) Math.min(minY - 12f, pendOk.top) - 2),
-                Math.min(bitmap.getWidth(), (int) Math.max(maxX + 12f, pendCancel.right) + 2),
-                Math.min(bitmap.getHeight(), (int) Math.max(maxY + 12f, pendCancel.bottom) + 2));
+        return new Rect(Math.max(0, (int) pendOk.left - 4), Math.max(0, (int) pendOk.top - 4),
+                Math.min(bitmap.getWidth(), (int) pendCancel.right + 4),
+                Math.min(bitmap.getHeight(), (int) pendCancel.bottom + 4));
     }
 
     // ------------------------------------------------------------------ toques (vinculos)
@@ -800,7 +860,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             }
         }
         if (pending) {
-            clearPending();
+            clearPending(sel == null);
             if (sel != null && listener != null) {
                 listener.onLassoSelected(sel);
             }

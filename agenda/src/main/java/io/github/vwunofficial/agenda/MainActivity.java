@@ -362,18 +362,6 @@ public final class MainActivity extends Activity
         updateLassoButton();
     }
 
-    /** Imita el toque del dedo en Lazo: un parpadeo breve del boton obliga a la pantalla a actualizarse. */
-    @Override
-    public void onOverlayShown() {
-        lassoButton.setBackgroundColor(Color.rgb(150, 150, 150));
-        lassoButton.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                updateLassoButton();
-            }
-        }, 120L);
-    }
-
     @Override
     public void onCompleteTask(long taskId) {
         if (taskStore.setDone(taskId, true)) {

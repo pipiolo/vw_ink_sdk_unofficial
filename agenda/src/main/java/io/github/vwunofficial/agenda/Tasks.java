@@ -224,9 +224,9 @@ final class TaskStore {
  * tareas la saltan. Al completar una tarea, las siguientes suben solas (tambien entre hojas).
  */
 final class TodoLayout {
-    static final int ROWS = 28;
+    static final int ROWS = 25;
     private static final float FIRST_BAND = 94f;
-    private static final float ROW_H = 25.5f;
+    private static final float ROW_H = 28.05f;
 
     interface Occupancy {
         /** Filas ocupadas (escritura libre o casilla a mano) de la hoja n (desde 1). */

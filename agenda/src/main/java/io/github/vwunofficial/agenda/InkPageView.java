@@ -99,7 +99,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private int sideAction = 1;
     private float lassoDist;
     private List<Stroke> pendingSel;
-    private static final long PENDING_DELAY_MS = 200L;
+    private static final long PENDING_DELAY_MS = 30L;
     // medidas del ultimo lazo (para el cuadro de diagnostico)
     private int lassoPts;
     private long lassoLastNs;
@@ -675,31 +675,35 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
      */
     private void refreshArea(Rect r) {
         final Rect area = new Rect(r);
+        boolean ok = false;
         if (controller.isRunning() && !area.isEmpty()) {
-            // igual que el boton Refresco: modo GC, repintar y volver al modo de escritura
+            // modo GL16 (mas rapido que GC) solo para repintar esta zona; despues se vuelve al modo de escritura
             removeCallbacks(restoreRunnable);
             pendingRestore = areaRestore;
-            controller.setDisplayMode(ViwoodsEinkMode.GC);
-            renderInSession(area, "1.\u00ba");
+            controller.setDisplayMode(ViwoodsEinkMode.GL16);
+            ok = renderInSession(area, "1.\u00ba");
             postDelayed(restoreRunnable, RESTORE_DELAY_MS);
         }
         invalidate();
-        main.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                renderInSession(area, "2.\u00ba");
-            }
-        }, 150L);
+        if (!ok) {
+            // solo si el primero falla se repite
+            main.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    renderInSession(area, "2.\u00ba");
+                }
+            }, 150L);
+        }
     }
 
-    private void renderInSession(Rect area, String label) {
+    private boolean renderInSession(Rect area, String label) {
         synchronized (lock) {
             if (strokeActive || lassoActive) {
-                return;
+                return true;
             }
         }
         if (!controller.isRunning() || area.isEmpty()) {
-            return;
+            return true;
         }
         boolean began = controller.beginStroke();
         ViwoodsInkRenderResult res = controller.renderNow(area);
@@ -707,6 +711,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         refreshDiag = label + " refresco: inicio " + began + ", "
                 + (res == null ? "sin resultado" : res.status + (res.detail.isEmpty() ? "" : " (" + res.detail + ")"))
                 + ", fin " + ended;
+        return began && ended && res != null && res.status == ViwoodsInkRenderResult.Status.RENDERED;
     }
 
     /** Quita la seleccion pendiente y repinta (hilo principal). */

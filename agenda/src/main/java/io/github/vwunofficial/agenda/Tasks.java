@@ -354,7 +354,7 @@ final class Geometry {
             }
         }
         for (Stroke s : strokes) {
-            if (s.count == 0) {
+            if (s.count == 0 || StrokeRenderer.isMark(s)) {
                 continue;
             }
             int in = 0;

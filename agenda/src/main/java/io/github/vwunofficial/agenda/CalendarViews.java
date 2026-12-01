@@ -75,8 +75,31 @@ final class PageRef {
         return kind != Kind.YEAR;
     }
 
+    /** Hojas de notas del dia: se renumeran al borrar una (las del To Do no). */
     boolean isSequence() {
-        return kind == Kind.NOTES || kind == Kind.TODO;
+        return kind == Kind.NOTES;
+    }
+
+    /** Reconstruye una hoja a partir de su clave de almacen; null si no se reconoce. */
+    static PageRef fromKey(String k) {
+        try {
+            if (k.startsWith("year_")) {
+                return year(Integer.parseInt(k.substring(5)));
+            } else if (k.startsWith("month_")) {
+                return month(LocalDate.parse(k.substring(6) + "-01"));
+            } else if (k.startsWith("week_")) {
+                return week(LocalDate.parse(k.substring(5)));
+            } else if (k.startsWith("day_")) {
+                return day(LocalDate.parse(k.substring(4)));
+            } else if (k.startsWith("notes_")) {
+                return notes(LocalDate.parse(k.substring(6, 16)), Integer.parseInt(k.substring(17)));
+            } else if (k.startsWith("todo_")) {
+                return todo(Integer.parseInt(k.substring(5)));
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return null;
     }
 
     String seqPrefix() {
@@ -138,12 +161,14 @@ final class PageRef {
 final class Hotspot {
     final RectF rect;
     final PageRef target; // null si es una casilla
-    final int toggle;     // indice de casilla, -1 si es un enlace
+    final int toggle;     // indice de casilla manual, -1 si no lo es
+    final long taskId;    // casilla de una tarea (completarla), -1 si no lo es
 
-    Hotspot(RectF rect, PageRef target, int toggle) {
+    Hotspot(RectF rect, PageRef target, int toggle, long taskId) {
         this.rect = rect;
         this.target = target;
         this.toggle = toggle;
+        this.taskId = taskId;
     }
 
     boolean contains(float x, float y) {
@@ -175,6 +200,7 @@ final class Templates {
     private final Paint thin = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint chev = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint taskPen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
 
     private Canvas c;
@@ -199,6 +225,10 @@ final class Templates {
         chev.setStrokeJoin(Paint.Join.ROUND);
         fillP.setStyle(Paint.Style.FILL);
         fillP.setColor(Color.BLACK);
+        taskPen.setStyle(Paint.Style.STROKE);
+        taskPen.setColor(Color.BLACK);
+        taskPen.setStrokeCap(Paint.Cap.ROUND);
+        taskPen.setStrokeJoin(Paint.Join.ROUND);
     }
 
     /**
@@ -206,9 +236,10 @@ final class Templates {
      * @param lastTodo hoja del To Do a la que lleva el vinculo "ToDo"
      * @param inkDays  dias con contenido (se marcan en el indice anual y en el mes)
      * @param checks   casillas marcadas del To Do (un bit por casilla)
+     * @param tasks    tareas que caen en cada fila de esta hoja del To Do (null = ninguna)
      */
     List<Hotspot> draw(Canvas canvas, int w, int h, PageRef ref, LocalDate ctx, int lastTodo,
-                       Set<LocalDate> inkDays, long checks) {
+                       Set<LocalDate> inkDays, long checks, Task[] tasks) {
         c = canvas;
         hs = new ArrayList<>();
         s = Math.min(w / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
@@ -234,7 +265,7 @@ final class Templates {
                 notes(ref);
                 break;
             default:
-                todo(ref, checks);
+                todo(ref, checks, tasks);
                 break;
         }
         navBar(ref, ctx, lastTodo);
@@ -245,11 +276,16 @@ final class Templates {
     // ------------------------------------------------------------------ utilidades
 
     private void link(float x0, float y0, float x1, float y1, PageRef target) {
-        hs.add(new Hotspot(new RectF(ox + x0 * s, y0 * s, ox + x1 * s, y1 * s), target, -1));
+        hs.add(new Hotspot(new RectF(ox + x0 * s, y0 * s, ox + x1 * s, y1 * s), target, -1,
+                -1L));
     }
 
     private void toggleSpot(float x0, float y0, float x1, float y1, int index) {
-        hs.add(new Hotspot(new RectF(ox + x0 * s, y0 * s, ox + x1 * s, y1 * s), null, index));
+        hs.add(new Hotspot(new RectF(ox + x0 * s, y0 * s, ox + x1 * s, y1 * s), null, index, -1L));
+    }
+
+    private void taskSpot(float x0, float y0, float x1, float y1, long taskId) {
+        hs.add(new Hotspot(new RectF(ox + x0 * s, y0 * s, ox + x1 * s, y1 * s), null, -1, taskId));
     }
 
     private void text(String t, float x, float y, float size, boolean bold, Paint.Align align,
@@ -537,17 +573,50 @@ final class Templates {
 
     // ------------------------------------------------------------------ to do
 
-    private void todo(PageRef ref, long checks) {
+    private void todo(PageRef ref, long checks, Task[] tasks) {
         title("TO DO MASTER - " + ref.n);
         for (int k = 0; k < TODO_ROWS; k++) {
             float top = 106f + 25.5f * k;
             c.drawRect(14f, top, 24f, top + 10f, box);
-            if ((checks & (1L << k)) != 0L) {
-                c.drawLine(15.5f, top + 5.5f, 19f, top + 9f, chev);
-                c.drawLine(19f, top + 9f, 26f, top - 3f, chev);
-            }
             hline(31f, 581f, top + 12f);
-            toggleSpot(6f, top - 6f, 40f, top + 17f, k);
+            Task t = tasks != null && k < tasks.length ? tasks[k] : null;
+            if (t != null) {
+                drawTask(t, 31f, top + 12f);
+                taskSpot(6f, top - 6f, 40f, top + 17f, t.id);
+                PageRef origin = PageRef.fromKey(t.originKey);
+                if (origin != null) {
+                    link(40f, top - 10f, 581f, top + 14f, origin);
+                }
+            } else {
+                if ((checks & (1L << k)) != 0L) {
+                    c.drawLine(15.5f, top + 5.5f, 19f, top + 9f, chev);
+                    c.drawLine(19f, top + 9f, 26f, top - 3f, chev);
+                }
+                toggleSpot(6f, top - 6f, 40f, top + 17f, k);
+            }
+        }
+    }
+
+    /** Dibuja la escritura de una tarea en una fila: apoyada en la linea y reducida si no cabe. */
+    private void drawTask(Task t, float x0, float baseline) {
+        float sc = Math.min(1f, Math.min(544f / t.w, 23f / t.h));
+        float y0 = baseline - t.h * sc;
+        float wf = Math.max(0.5f, sc);
+        for (Stroke st : t.strokes) {
+            if (st.count == 0) {
+                continue;
+            }
+            float[] a = st.pts;
+            if (a[2] < 0f) {
+                continue;
+            }
+            int segs = Math.max(1, st.count - 1);
+            for (int i = 0; i < segs; i++) {
+                int j = Math.min(i + 1, st.count - 1);
+                taskPen.setStrokeWidth(StrokeRenderer.widthFor(a[j * 3 + 2]) / s * wf);
+                c.drawLine(x0 + a[i * 3] * sc, y0 + a[i * 3 + 1] * sc,
+                        x0 + a[j * 3] * sc, y0 + a[j * 3 + 1] * sc, taskPen);
+            }
         }
     }
 }

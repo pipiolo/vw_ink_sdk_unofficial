@@ -376,6 +376,9 @@ final class OutlookClient {
         }
     }
 
+    /** ID de aplicacion (cliente) registrado en Microsoft Entra; no es secreto. */
+    private static final String DEFAULT_CLIENT_ID = "e4523374-2653-4bdc-ac9f-54c9a1f1899e";
+
     private final Settings st;
 
     OutlookClient(Settings st) {
@@ -384,7 +387,7 @@ final class OutlookClient {
 
     String clientId() {
         String v = st.get("clientId");
-        return v == null ? "" : v.trim();
+        return v == null || v.trim().isEmpty() ? DEFAULT_CLIENT_ID : v.trim();
     }
 
     void setClientId(String id) {

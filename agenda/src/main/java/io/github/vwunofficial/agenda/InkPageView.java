@@ -469,6 +469,64 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     // ------------------------------------------------------------------ dibujo
 
+    private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path starPath = new android.graphics.Path();
+    /** Diametro de la estrella: 80 % de la separacion de lineas (28,05 unidades). */
+    private static final float STAR_D = 0.8f * 28.05f;
+
+    /** Estrella (pendiente) o check (hecha) junto a la escritura de cada tarea nacida en esta hoja. */
+    private void drawTaskMarksLocked() {
+        if (ref == null || !ref.inkable() || bitmapCanvas == null) {
+            return;
+        }
+        String key = ref.key();
+        starPaint.setStyle(Paint.Style.FILL);
+        starPaint.setColor(0xFF000000);
+        float rad = STAR_D / 2f;
+        for (Task t : taskStore.forOrigin(key)) {
+            float cx = t.ox + t.w + 4f + rad;
+            if (cx + rad > StrokeRenderer.PAGE_W - 4f) {
+                cx = t.ox - 4f - rad;
+            }
+            float cy = t.oy + t.h / 2f;
+            if (t.done) {
+                // tarea hecha: un check en lugar de la estrella
+                starPaint.setStyle(Paint.Style.STROKE);
+                starPaint.setStrokeCap(Paint.Cap.ROUND);
+                starPaint.setStrokeJoin(Paint.Join.ROUND);
+                starPaint.setStrokeWidth(3.2f * scale);
+                starPath.reset();
+                starPath.moveTo((cx - rad * 0.9f) * scale + offX, (cy + rad * 0.05f) * scale);
+                starPath.lineTo((cx - rad * 0.25f) * scale + offX, (cy + rad * 0.75f) * scale);
+                starPath.lineTo((cx + rad * 1.0f) * scale + offX, (cy - rad * 0.8f) * scale);
+                bitmapCanvas.drawPath(starPath, starPaint);
+                starPaint.setStyle(Paint.Style.FILL);
+                continue;
+            }
+            starPath.reset();
+            for (int i = 0; i < 10; i++) {
+                double ang = -Math.PI / 2 + i * Math.PI / 5;
+                float rr = (i % 2 == 0) ? rad : rad * 0.42f;
+                float px = (cx + (float) Math.cos(ang) * rr) * scale + offX;
+                float py = (cy + (float) Math.sin(ang) * rr) * scale;
+                if (i == 0) {
+                    starPath.moveTo(px, py);
+                } else {
+                    starPath.lineTo(px, py);
+                }
+            }
+            starPath.close();
+            bitmapCanvas.drawPath(starPath, starPaint);
+        }
+    }
+
+    /** Repinta la hoja (p. ej. tras crear una tarea para que salga su estrella). */
+    void redraw() {
+        synchronized (lock) {
+            redrawLocked();
+        }
+    }
+
     private void redrawLocked() {
         if (bitmapCanvas == null) {
             return;
@@ -479,6 +537,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
         hotspots = templates.draw(bitmapCanvas, bitmap.getWidth(), bitmap.getHeight(), ref,
                 navCtx, lastTodo, inkDays, checks, todoTasks);
+        drawTaskMarksLocked();
         for (Stroke s : strokes) {
             StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
         }

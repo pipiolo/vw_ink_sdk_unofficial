@@ -536,8 +536,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             bitmapCanvas.drawColor(Color.WHITE);
             return;
         }
+        long t0 = System.nanoTime();
         hotspots = templates.draw(bitmapCanvas, bitmap.getWidth(), bitmap.getHeight(), ref,
                 navCtx, lastTodo, inkDays, checks, todoTasks);
+        lastDrawMs = (System.nanoTime() - t0) / 1000000L;
         drawTaskMarksLocked();
         for (Stroke s : strokes) {
             StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
@@ -556,6 +558,18 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             redrawLocked();
         }
         pushFullRefresh();
+    }
+
+    private volatile long lastDrawMs;
+
+    long lastDrawMs() {
+        return lastDrawMs;
+    }
+
+    void setShowEvents(boolean on) {
+        synchronized (lock) {
+            templates.setShowEvents(on);
+        }
     }
 
     void setSkipEmpty(boolean on) {

@@ -2,6 +2,15 @@ plugins {
     id("com.android.application")
 }
 
+// Firma fija para las compilaciones de prueba: asi Android actualiza la app encima de la
+// anterior (sin desinstalar) y no se pierden hojas, tareas ni la sesion de Outlook.
+val signingKeystore = layout.buildDirectory.file("agenda-debug.keystore").get().asFile
+val signingKeystoreText = file("debug.keystore.b64")
+if (signingKeystoreText.exists()) {
+    signingKeystore.parentFile.mkdirs()
+    signingKeystore.writeBytes(java.util.Base64.getMimeDecoder().decode(signingKeystoreText.readText()))
+}
+
 android {
     namespace = "io.github.vwunofficial.agenda"
     compileSdk = 36
@@ -13,6 +22,15 @@ android {
         targetSdk = 30
         versionCode = 1
         versionName = "0.1.0"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = signingKeystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     compileOptions {

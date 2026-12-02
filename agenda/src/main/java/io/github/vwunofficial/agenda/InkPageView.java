@@ -76,6 +76,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private float scale = 1f;
     private float offX = 0f;
     private int leftInset = 0;
+    private float pageW = StrokeRenderer.PAGE_W;
 
     private PageRef ref;
     private LocalDate navCtx = LocalDate.now();
@@ -473,7 +474,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final android.graphics.Path starPath = new android.graphics.Path();
     /** Diametro de la estrella: 80 % de la separacion de lineas (28,05 unidades). */
-    private static final float STAR_D = 0.8f * 28.05f;
+    private static final float STAR_D = 0.8f * 30.855f;
 
     /** Estrella (pendiente) o check (hecha) junto a la escritura de cada tarea nacida en esta hoja. */
     private void drawTaskMarksLocked() {
@@ -486,7 +487,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         float rad = STAR_D / 2f;
         for (Task t : taskStore.forOrigin(key)) {
             float cx = t.ox + t.w + 4f + rad;
-            if (cx + rad > StrokeRenderer.PAGE_W - 4f) {
+            if (cx + rad > pageW - 4f) {
                 cx = t.ox - 4f - rad;
             }
             float cy = t.oy + t.h / 2f;
@@ -642,11 +643,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             return;
         }
         synchronized (lock) {
-            // Misma escala que la plantilla de siempre (nitidez); solo se desplaza a la derecha
-            // lo que sobra de ancho, hasta leftInset. Debe coincidir con Templates.draw.
-            scale = Math.min(w / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
-            float spare = w - StrokeRenderer.PAGE_W * scale;
-            offX = Math.round(Math.min(spare, Math.max(spare / 2f, leftInset)));
+            // Misma geometria que Templates.draw: la pagina se ensancha para llenar la pantalla.
+            pageW = StrokeRenderer.pageW(w, h);
+            scale = Math.min(w / pageW, h / StrokeRenderer.PAGE_H);
+            offX = Math.round((w - pageW * scale) / 2f);
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             bitmapCanvas = new Canvas(bitmap);
             redrawLocked();

@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
 }
@@ -8,7 +10,7 @@ val signingKeystore = layout.buildDirectory.file("agenda-debug.keystore").get().
 val signingKeystoreText = file("debug.keystore.b64")
 if (signingKeystoreText.exists()) {
     signingKeystore.parentFile.mkdirs()
-    signingKeystore.writeBytes(java.util.Base64.getMimeDecoder().decode(signingKeystoreText.readText()))
+    signingKeystore.writeBytes(Base64.getMimeDecoder().decode(signingKeystoreText.readText()))
 }
 
 android {

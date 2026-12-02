@@ -544,6 +544,20 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    void setOutlook(OutlookStore o) {
+        synchronized (lock) {
+            templates.setOutlook(o);
+        }
+    }
+
+    /** Repinta la hoja y la manda a la pantalla (hilo principal), p. ej. tras sincronizar. */
+    void repaintNow() {
+        synchronized (lock) {
+            redrawLocked();
+        }
+        pushFullRefresh();
+    }
+
     void setSkipEmpty(boolean on) {
         skipEmpty = on;
     }
@@ -605,6 +619,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     /** Hueco reservado a la izquierda (columna de iconos): la hoja se desplaza a la derecha. */
     public void setLeftInset(int px) {
         leftInset = Math.max(0, px);
+        templates.setLeftInset(leftInset);
     }
 
     @Override

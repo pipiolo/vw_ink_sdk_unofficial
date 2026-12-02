@@ -648,12 +648,6 @@ public final class MainActivity extends Activity
                 }
             });
             b.setNegativeButton("Cancelar", null);
-            b.setNeutralButton("Cambiar ID", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    outlook.setClientId("");
-                }
-            });
         } else {
             long at = outlookStore.syncedAt();
             String when = at == 0L ? "nunca" : java.text.DateFormat.getDateTimeInstance(

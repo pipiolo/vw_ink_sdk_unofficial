@@ -8,6 +8,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
@@ -203,6 +204,18 @@ final class Templates {
     private final Paint taskPen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
 
+    private final Paint evFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private OutlookStore outlook;
+    private int leftInset;
+
+    void setOutlook(OutlookStore o) {
+        outlook = o;
+    }
+
+    void setLeftInset(int px) {
+        leftInset = Math.max(0, px);
+    }
+
     private Canvas c;
     private float s;
     private float ox;
@@ -225,6 +238,8 @@ final class Templates {
         chev.setStrokeJoin(Paint.Join.ROUND);
         fillP.setStyle(Paint.Style.FILL);
         fillP.setColor(Color.BLACK);
+        evFill.setStyle(Paint.Style.FILL);
+        evFill.setColor(Color.argb(55, 0, 0, 0));
         taskPen.setStyle(Paint.Style.STROKE);
         taskPen.setColor(Color.BLACK);
         taskPen.setStrokeCap(Paint.Cap.ROUND);
@@ -242,8 +257,9 @@ final class Templates {
                        Set<LocalDate> inkDays, long checks, Task[] tasks) {
         c = canvas;
         hs = new ArrayList<>();
-        s = Math.min(w / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
-        ox = (w - StrokeRenderer.PAGE_W * s) / 2f;
+        int aw = Math.max(1, w - leftInset);
+        s = Math.min(aw / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
+        ox = leftInset + (aw - StrokeRenderer.PAGE_W * s) / 2f;
         c.drawColor(Color.WHITE);
         c.save();
         c.translate(ox, 0f);
@@ -510,6 +526,7 @@ final class Templates {
                 hline(x0 + 8f, x0 + colW - 8f, 391f + 25.8f * r);
             }
         }
+        weekEvents(mon, tx0, colW);
         labelBox(14f, 650f, 581f, 668f, "KPIs / SEGUIMIENTO");
         String[] kpi = {"Seguridad", "Produccion", "Calidad"};
         float[] kx = {14f, 206f, 400f};
@@ -546,6 +563,8 @@ final class Templates {
                     Color.BLACK);
         }
 
+        dayEvents(d);
+
         labelBox(172f, 108f, 581f, 127f, "OBJETIVOS DEL DIA");
         for (int k = 0; k < 7; k++) {
             float y = 145f + 28.05f * k;
@@ -555,6 +574,126 @@ final class Templates {
         labelBox(172f, 345f, 581f, 364f, "NOTAS RAPIDAS");
         for (float y = 382f; y <= 800f; y += 28.05f) {
             hline(172f, 581f, y);
+        }
+    }
+
+    // ------------------------------------------------------------------ citas de Outlook
+
+    private static String hm(LocalDateTime t) {
+        return String.format(ES, "%02d:%02d", t.getHour(), t.getMinute());
+    }
+
+    private void clipText(String t, float x, float y, float size, float x0, float y0, float x1,
+                          float y1) {
+        c.save();
+        c.clipRect(x0, y0, x1, y1);
+        text(t, x, y, size, false, Paint.Align.LEFT, Color.BLACK);
+        c.restore();
+    }
+
+    /** Citas del dia sobre la columna SCHEDULE OUTLOOK (07:00 a 19:00). */
+    private void dayEvents(LocalDate d) {
+        if (outlook == null) {
+            return;
+        }
+        List<OEvent> all = outlook.forDay(d);
+        StringBuilder allDay = new StringBuilder();
+        List<OEvent> timed = new ArrayList<>();
+        for (OEvent e : all) {
+            if (e.allDay) {
+                if (allDay.length() > 0) {
+                    allDay.append(" \u00b7 ");
+                }
+                allDay.append(e.subject);
+            } else {
+                timed.add(e);
+            }
+        }
+        if (allDay.length() > 0) {
+            clipText(allDay.toString(), 16f, 140f, 7f, 14f, 128f, 156f, 144f);
+        }
+        LocalDateTime dayStart = d.atStartOfDay();
+        int n = timed.size();
+        int[] sm = new int[n];
+        int[] em = new int[n];
+        int[] lane = new int[n];
+        int[] lanes = new int[n];
+        for (int i = 0; i < n; i++) {
+            OEvent e = timed.get(i);
+            long a = java.time.Duration.between(dayStart, e.start).toMinutes();
+            long b = java.time.Duration.between(dayStart, e.end).toMinutes();
+            sm[i] = (int) Math.max(7 * 60, Math.min(19 * 60, a));
+            em[i] = (int) Math.max(7 * 60, Math.min(19 * 60, Math.max(b, a + 15)));
+        }
+        // carriles para citas que se solapan
+        int i0 = 0;
+        while (i0 < n) {
+            int clusterEnd = em[i0];
+            int i1 = i0 + 1;
+            while (i1 < n && sm[i1] < clusterEnd) {
+                clusterEnd = Math.max(clusterEnd, em[i1]);
+                i1++;
+            }
+            int[] laneEnd = new int[Math.max(1, i1 - i0)];
+            int used = 0;
+            for (int i = i0; i < i1; i++) {
+                int l = 0;
+                while (l < used && laneEnd[l] > sm[i]) {
+                    l++;
+                }
+                if (l == used) {
+                    used++;
+                }
+                laneEnd[l] = em[i];
+                lane[i] = l;
+            }
+            for (int i = i0; i < i1; i++) {
+                lanes[i] = used;
+            }
+            i0 = i1;
+        }
+        for (int i = 0; i < n; i++) {
+            if (em[i] <= sm[i]) {
+                continue; // fuera del horario 07-19
+            }
+            OEvent e = timed.get(i);
+            float y0 = 145f + 56.1f * (sm[i] - 420) / 60f;
+            float y1 = Math.max(y0 + 13f, 145f + 56.1f * (em[i] - 420) / 60f);
+            float lw = (156f - 40f) / lanes[i];
+            float x0 = 40f + lane[i] * lw;
+            float x1 = x0 + lw - 1f;
+            c.drawRect(x0, y0, x1, y1, evFill);
+            c.drawRect(x0, y0, x0 + 2f, y1, fillP);
+            float ty = y0 + 8.5f;
+            clipText(e.subject, x0 + 4f, ty, 7f, x0 + 3f, y0, x1, y1);
+            if (y1 - y0 >= 24f) {
+                clipText(hm(e.start) + "-" + hm(e.end), x0 + 4f, ty + 8f, 6f, x0 + 3f, y0, x1, y1);
+            }
+            if (y1 - y0 >= 33f && e.location != null && !e.location.isEmpty()) {
+                clipText(e.location, x0 + 4f, ty + 16f, 6f, x0 + 3f, y0, x1, y1);
+            }
+        }
+    }
+
+    /** Citas de lunes a viernes en AGENDA RESUMIDA OUTLOOK: una por linea. */
+    private void weekEvents(LocalDate mon, float tx0, float colW) {
+        if (outlook == null) {
+            return;
+        }
+        for (int k = 0; k < 5; k++) {
+            List<OEvent> list = outlook.forDay(mon.plusDays(k));
+            float x0 = tx0 + colW * k;
+            for (int r = 0; r < list.size() && r < 10; r++) {
+                float y = 387f + 25.8f * r;
+                String t;
+                if (r == 9 && list.size() > 10) {
+                    t = "+" + (list.size() - 9) + " m\u00e1s";
+                } else {
+                    OEvent e = list.get(r);
+                    t = (e.allDay ? "\u2022 " : hm(e.start) + " ") + e.subject;
+                }
+                clipText(t, x0 + 6f, y, 7f, x0 + 5f, y - 10f, x0 + colW - 4f, y + 3f);
+            }
         }
     }
 

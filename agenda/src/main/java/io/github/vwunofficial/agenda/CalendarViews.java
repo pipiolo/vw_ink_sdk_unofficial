@@ -182,7 +182,7 @@ final class Hotspot {
  * 595 x 842 escaladas al tamano de la vista y centradas.
  */
 final class Templates {
-    static final int TODO_ROWS = 25;
+    static final int TODO_ROWS = 23;
 
     private static final Locale ES = Locale.forLanguageTag("es-ES");
     private static final String[] MES = {"Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -576,7 +576,7 @@ final class Templates {
     private void todo(PageRef ref, long checks, Task[] tasks) {
         title("TO DO MASTER - " + ref.n);
         for (int k = 0; k < TODO_ROWS; k++) {
-            float top = 106f + 28.05f * k;
+            float top = 106f + 30.855f * k;
             c.drawRect(14f, top, 24f, top + 10f, box);
             hline(31f, 581f, top + 12f);
             Task t = tasks != null && k < tasks.length ? tasks[k] : null;
@@ -599,7 +599,7 @@ final class Templates {
 
     /** Dibuja la escritura de una tarea en una fila: apoyada en la linea y reducida si no cabe. */
     private void drawTask(Task t, float x0, float baseline) {
-        float sc = Math.min(1.25f, Math.min(544f / t.w, 31f / t.h));
+        float sc = Math.min(1.25f, Math.min(544f / t.w, 34f / t.h));
         float y0 = baseline - t.h * sc;
         float wf = Math.max(0.75f, sc);
         for (Stroke st : t.strokes) {

@@ -97,7 +97,14 @@ final class PageData {
 /** Dibujo de trazos con el mismo grosor que usa el ejemplo del SDK (pluma STEEL). */
 final class StrokeRenderer {
     static final float PAGE_W = 595f;
-    static final float PAGE_H = 842f;
+    static final float PAGE_H = 868f;
+    static final float MAX_PAGE_W = 720f;
+
+    /** Ancho de pagina en unidades: se ensancha para llenar la pantalla a lo ancho. */
+    static float pageW(int w, int h) {
+        float pw = w * PAGE_H / h;
+        return Math.max(PAGE_W, Math.min(MAX_PAGE_W, pw));
+    }
 
     private StrokeRenderer() {
     }

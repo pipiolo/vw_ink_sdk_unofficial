@@ -35,7 +35,6 @@ public final class MainActivity extends Activity
     private Button autoButton;
     private Button modeButton;
     private IconButton lassoButton;
-    private IconButton undoTaskButton;
     private IconButton penButton;
     private IconButton hlButton;
     private int barPx;
@@ -57,7 +56,6 @@ public final class MainActivity extends Activity
     private boolean taskMode;
     private TaskStore taskStore;
     private boolean lassoOn;
-    private long lastDoneTask;
 
     // refresco completo (experimental): cada cuantos cambios de pagina, y modo al que se vuelve
     private static final int[] AUTO_STEPS = {0, 5, 3, 1};
@@ -231,14 +229,6 @@ public final class MainActivity extends Activity
         });
         cancelButton.setVisibility(View.GONE);
         menuBar.addView(cancelButton, barParams(cell));
-        undoTaskButton = icon(IconButton.TASK_UNDO, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                undoTask();
-            }
-        });
-        undoTaskButton.setEnabled(false);
-        menuBar.addView(undoTaskButton, barParams(cell));
         menuBar.addView(separator(), sepParams());
         menuBar.addView(icon(IconButton.REFRESH, new View.OnClickListener() {
             @Override
@@ -430,6 +420,8 @@ public final class MainActivity extends Activity
             case TODO:
                 lastTodo = page.n;
                 break;
+            case DONE:
+                break;
             default:
                 ctxDate = page.date;
                 break;
@@ -484,8 +476,9 @@ public final class MainActivity extends Activity
         if (hasSheets) {
             boolean nextExists = n != null && inkView.sheetExists(n);
             prevSheet.setEnabled(p != null);
-            nextSheet.setEnabled(n != null && (nextExists || inkView.hasContent()));
-            nextSheet.setBadge(!nextExists);
+            boolean addable = current.kind != PageRef.Kind.DONE;
+            nextSheet.setEnabled(n != null && (nextExists || (addable && inkView.hasContent())));
+            nextSheet.setBadge(addable && !nextExists);
             int idx;
             int total;
             switch (current.kind) {
@@ -496,6 +489,10 @@ public final class MainActivity extends Activity
                 case NOTES:
                     idx = current.n + 1;
                     total = Math.max(idx, 1 + store.seqCount(current.seqPrefix()));
+                    break;
+                case DONE:
+                    idx = current.n;
+                    total = Math.max(idx, inkView.doneSheetCount());
                     break;
                 default:
                     idx = current.n;
@@ -623,18 +620,19 @@ public final class MainActivity extends Activity
     @Override
     public void onCompleteTask(long taskId) {
         if (taskStore.setDone(taskId, true)) {
-            lastDoneTask = taskId;
-            undoTaskButton.setEnabled(true);
             inkView.refreshPage();
         }
     }
 
-    private void undoTask() {
-        if (lastDoneTask != 0L) {
-            taskStore.setDone(lastDoneTask, false);
-            lastDoneTask = 0L;
-            undoTaskButton.setEnabled(false);
-            inkView.refreshPage();
+    @Override
+    public void onReopenTask(long taskId) {
+        if (taskStore.setDone(taskId, false)) {
+            int last = inkView.doneSheetCount();
+            if (current.kind == PageRef.Kind.DONE && current.n > last) {
+                show(PageRef.done(last));
+            } else {
+                inkView.refreshPage();
+            }
         }
     }
 

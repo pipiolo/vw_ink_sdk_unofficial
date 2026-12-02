@@ -23,8 +23,14 @@ final class Task {
     final long created;
     boolean done;
     long doneAt;
+    /** Esquina superior izquierda de la escritura original en su hoja (-1 si no se conoce). */
+    final float ox;
+    final float oy;
 
-    Task(long id, List<Stroke> strokes, float w, float h, String originKey, long created) {
+    Task(long id, List<Stroke> strokes, float w, float h, String originKey, long created,
+         float ox, float oy) {
+        this.ox = ox;
+        this.oy = oy;
         this.id = id;
         this.strokes = strokes;
         this.w = w;
@@ -64,14 +70,14 @@ final class Task {
             out.add(new Stroke(p, s.count));
         }
         return new Task(id, out, Math.max(1f, maxX - minX), Math.max(1f, maxY - minY),
-                originKey, created);
+                originKey, created, minX, minY);
     }
 }
 
 /** Lista de tareas en un unico archivo. Las hechas se conservan (archivo) pero no se muestran. */
 final class TaskStore {
     private static final int MAGIC = 0x41475453;
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     private final File file;
     private final List<Task> tasks = new ArrayList<>();
@@ -98,6 +104,17 @@ final class TaskStore {
                 return a.id < b.id ? -1 : (a.id == b.id ? 0 : 1);
             }
         });
+        return out;
+    }
+
+    /** Tareas (pendientes y hechas) nacidas en una hoja, para dibujar su marca. */
+    synchronized List<Task> forOrigin(String key) {
+        List<Task> out = new ArrayList<>();
+        for (Task t : tasks) {
+            if (t.ox >= 0f && key.equals(t.originKey)) {
+                out.add(t);
+            }
+        }
         return out;
     }
 
@@ -141,7 +158,11 @@ final class TaskStore {
         }
         try (DataInputStream in = new DataInputStream(
                 new BufferedInputStream(new FileInputStream(file)))) {
-            if (in.readInt() != MAGIC || in.readInt() != VERSION) {
+            if (in.readInt() != MAGIC) {
+                return;
+            }
+            int ver = in.readInt();
+            if (ver != 1 && ver != VERSION) {
                 return;
             }
             int n = in.readInt();
@@ -157,6 +178,12 @@ final class TaskStore {
                 String origin = in.readUTF();
                 float w = in.readFloat();
                 float h = in.readFloat();
+                float ox = -1f;
+                float oy = -1f;
+                if (ver >= 2) {
+                    ox = in.readFloat();
+                    oy = in.readFloat();
+                }
                 int ns = in.readInt();
                 if (ns < 0 || ns > 100000) {
                     return;
@@ -173,7 +200,7 @@ final class TaskStore {
                     }
                     strokes.add(new Stroke(pts, c));
                 }
-                Task t = new Task(id, strokes, w, h, origin, created);
+                Task t = new Task(id, strokes, w, h, origin, created, ox, oy);
                 t.done = done;
                 t.doneAt = doneAt;
                 list.add(t);
@@ -199,6 +226,8 @@ final class TaskStore {
                 out.writeUTF(t.originKey);
                 out.writeFloat(t.w);
                 out.writeFloat(t.h);
+                out.writeFloat(t.ox);
+                out.writeFloat(t.oy);
                 out.writeInt(t.strokes.size());
                 for (Stroke s : t.strokes) {
                     out.writeInt(s.count);
@@ -224,9 +253,9 @@ final class TaskStore {
  * tareas la saltan. Al completar una tarea, las siguientes suben solas (tambien entre hojas).
  */
 final class TodoLayout {
-    static final int ROWS = 25;
+    static final int ROWS = 23;
     private static final float FIRST_BAND = 94f;
-    private static final float ROW_H = 28.05f;
+    private static final float ROW_H = 30.855f;
 
     interface Occupancy {
         /** Filas ocupadas (escritura libre o casilla a mano) de la hoja n (desde 1). */

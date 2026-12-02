@@ -62,6 +62,12 @@ final class StrokeBuilder {
         return n == 0 ? 0f : buf[1];
     }
 
+    /** Rectangulo que contiene el trazo, en pixeles, ampliado con un margen: {izq, arr, der, aba}. */
+    int[] bounds(int pad) {
+        return new int[] {(int) Math.floor(minX) - pad, (int) Math.floor(minY) - pad,
+                (int) Math.ceil(maxX) + pad, (int) Math.ceil(maxY) + pad};
+    }
+
     /** Lado mayor del rectangulo que contiene el trazo, en pixeles. */
     float extent() {
         return n == 0 ? 0f : Math.max(maxX - minX, maxY - minY);

@@ -42,7 +42,8 @@ public final class MainActivity extends Activity
     private IconButton undoTaskButton;
     private IconButton penButton;
     private IconButton hlButton;
-    private IconButton handleButton;
+    private int barPx;
+    private static final boolean OUTLOOK_ENABLED = false;
     private LinearLayout levelBar;
     private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
     private int cellPx;
@@ -115,7 +116,7 @@ public final class MainActivity extends Activity
         inkView.setListener(this);
         inkView.setSideAction(sideAction);
         inkView.setRestoreMode(restoreMode);
-        inkView.setLeftInset((int) (cell * 0.8f));
+        inkView.setLeftInset(0);
         final SharedPreferences op = getSharedPreferences("outlook", MODE_PRIVATE);
         outlookStore = new OutlookStore(getFilesDir());
         outlook = new OutlookClient(new OutlookClient.Settings() {
@@ -129,18 +130,20 @@ public final class MainActivity extends Activity
                 op.edit().putString(key, value).apply();
             }
         });
-        inkView.setOutlook(outlookStore);
-        showEvents = prefs.getBoolean("showEvents", true);
-        inkView.setShowEvents(showEvents);
-        // Pantalla completa: la columna flota en el hueco lateral que deja la hoja.
+        // Outlook en pausa: el codigo sigue ahi, pero no se usa ni se dibuja.
+        showEvents = false;
+        inkView.setShowEvents(false);
+        // La hoja ocupa todo lo que deja la barra superior.
+        barPx = cell;
         FrameLayout.LayoutParams inkLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        inkLp.topMargin = barPx;
         root.addView(inkView, inkLp);
 
         // Menu superior de iconos (se muestra/oculta con el tirador de la izquierda).
         menuBar = new LinearLayout(this);
-        menuBar.setOrientation(LinearLayout.VERTICAL);
-        menuBar.setBackground(panel());
+        menuBar.setOrientation(LinearLayout.HORIZONTAL);
+        menuBar.setBackground(barBackground());
         menuBar.setGravity(Gravity.CENTER_VERTICAL);
 
         menuBar.addView(icon(IconButton.TODAY, new View.OnClickListener() {
@@ -150,10 +153,11 @@ public final class MainActivity extends Activity
                 ctxDate = today;
                 show(PageRef.day(today));
             }
-        }), iconParams(cell, 0f));
+        }), barParams(cell));
 
+        menuBar.addView(separator(), sepParams());
         sheetBar = new LinearLayout(this);
-        sheetBar.setOrientation(LinearLayout.VERTICAL);
+        sheetBar.setOrientation(LinearLayout.HORIZONTAL);
         sheetBar.setGravity(Gravity.CENTER_VERTICAL);
         prevSheet = icon(IconButton.PREV, new View.OnClickListener() {
             @Override
@@ -164,12 +168,12 @@ public final class MainActivity extends Activity
                 }
             }
         });
-        sheetBar.addView(prevSheet, iconParams(cell, 0f));
+        sheetBar.addView(prevSheet, new LinearLayout.LayoutParams(0, cell, 1f));
         sheetLabel = new TextView(this);
         sheetLabel.setTextColor(Color.BLACK);
         sheetLabel.setTextSize(12f);
         sheetLabel.setGravity(Gravity.CENTER);
-        sheetBar.addView(sheetLabel, new LinearLayout.LayoutParams(cell, cell));
+        sheetBar.addView(sheetLabel, new LinearLayout.LayoutParams(0, cell, 1f));
         nextSheet = icon(IconButton.NEXT, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -179,16 +183,18 @@ public final class MainActivity extends Activity
                 }
             }
         });
-        sheetBar.addView(nextSheet, iconParams(cell, 0f));
-        menuBar.addView(sheetBar, new LinearLayout.LayoutParams(cell, LinearLayout.LayoutParams.WRAP_CONTENT));
+        sheetBar.addView(nextSheet, new LinearLayout.LayoutParams(0, cell, 1f));
+        menuBar.addView(sheetBar, new LinearLayout.LayoutParams(0, cell, 3f));
 
+        menuBar.addView(separator(), sepParams());
         undoButton = icon(IconButton.UNDO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 inkView.undo();
             }
         });
-        menuBar.addView(undoButton, iconParams(cell, 0f));
+        menuBar.addView(undoButton, barParams(cell));
+        menuBar.addView(separator(), sepParams());
         penButton = icon(IconButton.PEN, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -202,7 +208,7 @@ public final class MainActivity extends Activity
                 setLasso(false, false);
             }
         });
-        menuBar.addView(penButton, iconParams(cell, 0f));
+        menuBar.addView(penButton, barParams(cell));
         hlButton = icon(IconButton.HIGHLIGHT, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -216,14 +222,15 @@ public final class MainActivity extends Activity
                 setLasso(false, false);
             }
         });
-        menuBar.addView(hlButton, iconParams(cell, 0f));
+        menuBar.addView(hlButton, barParams(cell));
         lassoButton = icon(IconButton.LASSO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 setLasso(!(lassoOn && !taskMode), false);
             }
         });
-        menuBar.addView(lassoButton, iconParams(cell, 0f));
+        menuBar.addView(lassoButton, barParams(cell));
+        menuBar.addView(separator(), sepParams());
         taskButton = icon(IconButton.TASK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -234,7 +241,7 @@ public final class MainActivity extends Activity
                 }
             }
         });
-        menuBar.addView(taskButton, iconParams(cell, 0f));
+        menuBar.addView(taskButton, barParams(cell));
         okButton = icon(IconButton.CHECK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -242,7 +249,7 @@ public final class MainActivity extends Activity
             }
         });
         okButton.setVisibility(View.GONE);
-        menuBar.addView(okButton, iconParams(cell, 0f));
+        menuBar.addView(okButton, barParams(cell));
         cancelButton = icon(IconButton.CROSS, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -250,7 +257,7 @@ public final class MainActivity extends Activity
             }
         });
         cancelButton.setVisibility(View.GONE);
-        menuBar.addView(cancelButton, iconParams(cell, 0f));
+        menuBar.addView(cancelButton, barParams(cell));
         undoTaskButton = icon(IconButton.TASK_UNDO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -258,33 +265,39 @@ public final class MainActivity extends Activity
             }
         });
         undoTaskButton.setEnabled(false);
-        menuBar.addView(undoTaskButton, iconParams(cell, 0f));
+        menuBar.addView(undoTaskButton, barParams(cell));
+        menuBar.addView(separator(), sepParams());
         menuBar.addView(icon(IconButton.REFRESH, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 inkView.fullRefresh(restoreMode);
                 repaintMenuLater(1400L);
             }
-        }), iconParams(cell, 0f));
+        }), barParams(cell));
         menuBar.addView(icon(IconButton.SETTINGS, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 settingsRow.setVisibility(settingsRow.getVisibility() == View.VISIBLE
                         ? View.GONE : View.VISIBLE);
             }
-        }), iconParams(cell, 0f));
+        }), barParams(cell));
         clearButton = icon(IconButton.TRASH, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 confirmClear();
             }
         });
-        menuBar.addView(clearButton, iconParams(cell, 0f));
-        menuBar.setVisibility(View.GONE);
+        menuBar.addView(clearButton, barParams(cell));
         FrameLayout.LayoutParams menuLp = new FrameLayout.LayoutParams(
-                cell, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        menuLp.topMargin = cell;
+                FrameLayout.LayoutParams.MATCH_PARENT, cell, Gravity.TOP | Gravity.START);
         root.addView(menuBar, menuLp);
+        View barLine = new View(this);
+        barLine.setBackgroundColor(Color.BLACK);
+        FrameLayout.LayoutParams lineLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, Math.max(2, (int) (1.5f * d)),
+                Gravity.TOP | Gravity.START);
+        lineLp.topMargin = cell - lineLp.height;
+        root.addView(barLine, lineLp);
 
         // Ajustes (refresco automatico, modo de vuelta y boton lateral del lapiz).
         settingsRow = new LinearLayout(this);
@@ -365,12 +378,6 @@ public final class MainActivity extends Activity
             }
         });
         settingsRow.addView(skipButton, weight(1f));
-        settingsRow.addView(button("Outlook", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showOutlookDialog();
-            }
-        }), weight(1f));
         for (int i = 0; i < settingsRow.getChildCount(); i++) {
             ((Button) settingsRow.getChildAt(i)).setTextSize(12f);
         }
@@ -378,7 +385,7 @@ public final class MainActivity extends Activity
         FrameLayout.LayoutParams setLp = new FrameLayout.LayoutParams(
                 (int) (560 * d), FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.START);
-        setLp.leftMargin = cell;
+        setLp.leftMargin = 0;
         setLp.topMargin = cell;
         root.addView(settingsRow, setLp);
 
@@ -389,21 +396,6 @@ public final class MainActivity extends Activity
         levelBar.setVisibility(View.GONE);
         root.addView(levelBar, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
-
-        // Tirador (siempre visible, arriba a la izquierda).
-        handleButton = icon(IconButton.MENU, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean show = menuBar.getVisibility() != View.VISIBLE;
-                menuBar.setVisibility(show ? View.VISIBLE : View.GONE);
-                if (!show) {
-                    settingsRow.setVisibility(View.GONE);
-                    hideLevels();
-                }
-            }
-        });
-        handleButton.setBackground(panel());
-        root.addView(handleButton, new FrameLayout.LayoutParams(cell, cell, Gravity.TOP | Gravity.START));
 
         updateRefreshButtons();
         updateSideButton();
@@ -429,7 +421,7 @@ public final class MainActivity extends Activity
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (outlook.connected()
+        if (OUTLOOK_ENABLED && outlook.connected()
                 && System.currentTimeMillis() - outlookStore.syncedAt() > 10L * 60L * 1000L) {
             syncOutlook(false);
         }
@@ -497,7 +489,6 @@ public final class MainActivity extends Activity
     private final Runnable repaintMenu = new Runnable() {
         @Override
         public void run() {
-            handleButton.invalidate();
             menuBar.invalidate();
             settingsRow.invalidate();
             levelBar.invalidate();
@@ -505,8 +496,8 @@ public final class MainActivity extends Activity
     };
 
     private void repaintMenuLater(long delayMs) {
-        handleButton.removeCallbacks(repaintMenu);
-        handleButton.postDelayed(repaintMenu, delayMs);
+        menuBar.removeCallbacks(repaintMenu);
+        menuBar.postDelayed(repaintMenu, delayMs);
     }
 
     private void updateBar() {
@@ -795,8 +786,14 @@ public final class MainActivity extends Activity
             levelBar.addView(t, iconParams(cellPx, 0f));
         }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) levelBar.getLayoutParams();
-        lp.leftMargin = cellPx;
-        lp.topMargin = cellPx + anchor.getTop();
+        int rootW = ((View) levelBar.getParent()).getWidth();
+        int left = anchor.getLeft() + menuBar.getLeft();
+        int barW = cellPx * order.length;
+        if (rootW > 0 && left + barW > rootW) {
+            left = rootW - barW;
+        }
+        lp.leftMargin = Math.max(0, left);
+        lp.topMargin = cellPx;
         levelBar.setLayoutParams(lp);
         levelBar.setVisibility(View.VISIBLE);
     }
@@ -922,6 +919,28 @@ public final class MainActivity extends Activity
         GradientDrawable g = new GradientDrawable();
         g.setColor(Color.WHITE);
         g.setStroke(2, Color.BLACK);
+        return g;
+    }
+
+    private static LinearLayout.LayoutParams barParams(int cell) {
+        return new LinearLayout.LayoutParams(0, cell, 1f);
+    }
+
+    private LinearLayout.LayoutParams sepParams() {
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.max(1, (int) d), (int) (22 * d));
+        return p;
+    }
+
+    private View separator() {
+        View v = new View(this);
+        v.setBackgroundColor(Color.rgb(120, 120, 120));
+        return v;
+    }
+
+    private GradientDrawable barBackground() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.WHITE);
         return g;
     }
 

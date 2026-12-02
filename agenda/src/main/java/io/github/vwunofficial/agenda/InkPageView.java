@@ -150,6 +150,17 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         @Override
         public void run() {
             contentChanged();
+            // El marco que compone Android debe incluir lo escrito: si no, un refresco del
+            // sistema puede mostrar la hoja sin la escritura. Se hace con retardo, ya sin escribir.
+            main.removeCallbacks(syncViewRunnable);
+            main.postDelayed(syncViewRunnable, 600L);
+        }
+    };
+
+    private final Runnable syncViewRunnable = new Runnable() {
+        @Override
+        public void run() {
+            invalidate();
         }
     };
 
@@ -1169,6 +1180,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
         Stroke s = b.build(scale, offX, 0f);
         if (s.count > 0) {
+            // Al soltar se repinta el trazo entero (no solo el ultimo tramo), por si algun
+            // tramo no llego a la pantalla mientras se escribia.
+            int[] bb = b.bounds(penMode == 3 ? 30 : 12);
+            dirty.set(Math.max(0, bb[0]), Math.max(0, bb[1]),
+                    Math.min(getWidth(), bb[2]), Math.min(getHeight(), bb[3]));
             strokes.add(s);
             hist.add(new Object[] {s});
             if (hist.size() > 300) {

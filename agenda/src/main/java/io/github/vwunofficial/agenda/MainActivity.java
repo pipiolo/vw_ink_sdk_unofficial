@@ -43,6 +43,8 @@ public final class MainActivity extends Activity
     private IconButton penButton;
     private IconButton hlButton;
     private int barPx;
+    private Button diagButton;
+    private boolean diag;
     private static final boolean OUTLOOK_ENABLED = false;
     private LinearLayout levelBar;
     private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
@@ -271,7 +273,6 @@ public final class MainActivity extends Activity
             @Override
             public void onClick(View v) {
                 inkView.fullRefresh(restoreMode);
-                repaintMenuLater(1400L);
             }
         }), barParams(cell));
         menuBar.addView(icon(IconButton.SETTINGS, new View.OnClickListener() {
@@ -378,6 +379,17 @@ public final class MainActivity extends Activity
             }
         });
         settingsRow.addView(skipButton, weight(1f));
+        diagButton = button("", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                diag = !diag;
+                prefs.edit().putBoolean("diag", diag).apply();
+                diagButton.setText(diag ? "Diag: s\u00ed" : "Diag: no");
+            }
+        });
+        diag = prefs.getBoolean("diag", false);
+        diagButton.setText(diag ? "Diag: s\u00ed" : "Diag: no");
+        settingsRow.addView(diagButton, weight(1f));
         for (int i = 0; i < settingsRow.getChildCount(); i++) {
             ((Button) settingsRow.getChildAt(i)).setTextSize(12f);
         }
@@ -474,7 +486,16 @@ public final class MainActivity extends Activity
             updateLassoButton();
         }
         shown = page;
+        inkView.resetCounters();
         inkView.setPage(page, ctxDate, lastTodo);
+        if (diag && changed) {
+            inkView.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    Toast.makeText(MainActivity.this, inkView.counters(), Toast.LENGTH_LONG).show();
+                }
+            }, 2500L);
+        }
         updateBar();
         if (changed && autoEvery > 0 && ++pageChanges % autoEvery == 0) {
             inkView.fullRefresh(restoreMode);
@@ -482,16 +503,24 @@ public final class MainActivity extends Activity
         if (resumed) {
             inkView.startInk();
         }
-        repaintMenuLater(450L);
+        if (settingsRow.getVisibility() == View.VISIBLE
+                || levelBar.getVisibility() == View.VISIBLE) {
+            repaintMenuLater(450L);
+        }
     }
 
     /** El repintado de la hoja por el canal de tinta pisa el menu: se vuelve a pintar despues. */
     private final Runnable repaintMenu = new Runnable() {
         @Override
         public void run() {
-            menuBar.invalidate();
-            settingsRow.invalidate();
-            levelBar.invalidate();
+            // La barra superior queda fuera de la zona de tinta: no hace falta repintarla.
+            // Solo los paneles que se abren encima de la hoja.
+            if (settingsRow.getVisibility() == View.VISIBLE) {
+                settingsRow.invalidate();
+            }
+            if (levelBar.getVisibility() == View.VISIBLE) {
+                levelBar.invalidate();
+            }
         }
     };
 

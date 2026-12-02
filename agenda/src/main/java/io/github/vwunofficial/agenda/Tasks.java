@@ -107,6 +107,41 @@ final class TaskStore {
         return out;
     }
 
+    /** Tareas completadas, la ultima en completarse primero. */
+    synchronized List<Task> completed() {
+        List<Task> out = new ArrayList<>();
+        for (Task t : tasks) {
+            if (t.done) {
+                out.add(t);
+            }
+        }
+        Collections.sort(out, new Comparator<Task>() {
+            @Override
+            public int compare(Task a, Task b) {
+                if (a.doneAt != b.doneAt) {
+                    return a.doneAt > b.doneAt ? -1 : 1;
+                }
+                return a.id > b.id ? -1 : (a.id == b.id ? 0 : 1);
+            }
+        });
+        return out;
+    }
+
+    /** Filas de una hoja de completadas (la hoja 1 es la primera). */
+    Task[] doneSheet(int sheet) {
+        List<Task> all = completed();
+        Task[] out = new Task[TodoLayout.ROWS];
+        int from = (Math.max(1, sheet) - 1) * TodoLayout.ROWS;
+        for (int i = 0; i < TodoLayout.ROWS && from + i < all.size(); i++) {
+            out[i] = all.get(from + i);
+        }
+        return out;
+    }
+
+    int doneSheetCount() {
+        return Math.max(1, (completed().size() + TodoLayout.ROWS - 1) / TodoLayout.ROWS);
+    }
+
     /** Tareas (pendientes y hechas) nacidas en una hoja, para dibujar su marca. */
     synchronized List<Task> forOrigin(String key) {
         List<Task> out = new ArrayList<>();

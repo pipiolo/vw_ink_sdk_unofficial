@@ -628,9 +628,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             return;
         }
         synchronized (lock) {
-            int aw = Math.max(1, w - leftInset);
-            scale = Math.min(aw / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
-            offX = leftInset + (aw - StrokeRenderer.PAGE_W * scale) / 2f;
+            // Misma escala que la plantilla de siempre (nitidez); solo se desplaza a la derecha
+            // lo que sobra de ancho, hasta leftInset. Debe coincidir con Templates.draw.
+            scale = Math.min(w / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
+            float spare = w - StrokeRenderer.PAGE_W * scale;
+            offX = Math.round(Math.min(spare, Math.max(spare / 2f, leftInset)));
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             bitmapCanvas = new Canvas(bitmap);
             redrawLocked();

@@ -38,7 +38,6 @@ public final class MainActivity extends Activity
     private IconButton undoTaskButton;
     private IconButton penButton;
     private IconButton hlButton;
-    private IconButton handleButton;
     private LinearLayout levelBar;
     private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
     private int cellPx;
@@ -234,7 +233,6 @@ public final class MainActivity extends Activity
             @Override
             public void onClick(View v) {
                 inkView.fullRefresh(restoreMode);
-                repaintMenuLater(1400L);
             }
         }), iconParams(cell, 0f));
         menuBar.addView(icon(IconButton.SETTINGS, new View.OnClickListener() {
@@ -348,7 +346,7 @@ public final class MainActivity extends Activity
                 FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
 
         // Tirador (siempre visible, arriba a la izquierda).
-        handleButton = icon(IconButton.MENU, new View.OnClickListener() {
+        IconButton handle = icon(IconButton.MENU, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 boolean show = menuBar.getVisibility() != View.VISIBLE;
@@ -359,8 +357,8 @@ public final class MainActivity extends Activity
                 }
             }
         });
-        handleButton.setBackground(panel());
-        root.addView(handleButton, new FrameLayout.LayoutParams(cell, cell, Gravity.TOP | Gravity.START));
+        handle.setBackground(panel());
+        root.addView(handle, new FrameLayout.LayoutParams(cell, cell, Gravity.TOP | Gravity.START));
 
         updateRefreshButtons();
         updateSideButton();
@@ -443,23 +441,6 @@ public final class MainActivity extends Activity
         if (resumed) {
             inkView.startInk();
         }
-        repaintMenuLater(450L);
-    }
-
-    /** El repintado de la hoja por el canal de tinta pisa el menu: se vuelve a pintar despues. */
-    private final Runnable repaintMenu = new Runnable() {
-        @Override
-        public void run() {
-            handleButton.invalidate();
-            menuBar.invalidate();
-            settingsRow.invalidate();
-            levelBar.invalidate();
-        }
-    };
-
-    private void repaintMenuLater(long delayMs) {
-        handleButton.removeCallbacks(repaintMenu);
-        handleButton.postDelayed(repaintMenu, delayMs);
     }
 
     private void updateBar() {

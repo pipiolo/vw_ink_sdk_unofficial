@@ -831,22 +831,23 @@ final class Templates {
         title("TO DO MASTER - " + ref.n);
         for (int k = 0; k < TODO_ROWS; k++) {
             float top = 106f + TodoLayout.ROW_H * k;
-            rc(14f, top, 24f, top + 10f, box);
-            hline(31f, rx(), top + 12f);
+            // casilla grande (18 x 18) apoyada en la linea; zona tactil de 44 x 32
+            rc(14f, top - 6f, 32f, top + 12f, box);
+            ln(40f, top + 12f, rx(), top + 12f, thin);
             Task t = tasks != null && k < tasks.length ? tasks[k] : null;
             if (t != null) {
-                drawTask(t, 31f, top + 12f, rx() - 35f);
-                taskSpot(6f, top - 6f, 40f, top + 17f, t.id);
+                drawTask(t, 40f, top + 12f, rx() - 44f);
+                taskSpot(2f, top - 12f, 46f, top + 20f, t.id);
                 PageRef origin = PageRef.fromKey(t.originKey);
                 if (origin != null) {
-                    link(40f, top - 10f, rx(), top + 14f, origin);
+                    link(48f, top - 10f, rx(), top + 14f, origin);
                 }
             } else {
                 if ((checks & (1L << k)) != 0L) {
-                    ln(15.5f, top + 5.5f, 19f, top + 9f, chev);
-                    ln(19f, top + 9f, 26f, top - 3f, chev);
+                    c.drawLine(17f, top + 3f, 22f, top + 9f, chev);
+                    c.drawLine(22f, top + 9f, 30f, top - 4f, chev);
                 }
-                toggleSpot(6f, top - 6f, 40f, top + 17f, k);
+                toggleSpot(2f, top - 12f, 46f, top + 20f, k);
             }
         }
     }

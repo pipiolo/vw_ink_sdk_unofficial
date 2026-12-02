@@ -58,6 +58,8 @@ public final class MainActivity extends Activity
     private OutlookClient outlook;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private boolean syncing;
+    private boolean showEvents = true;
+    private long lastSyncMs;
     private boolean skipEmpty;
     private IconButton taskButton;
     private IconButton okButton;
@@ -128,6 +130,8 @@ public final class MainActivity extends Activity
             }
         });
         inkView.setOutlook(outlookStore);
+        showEvents = prefs.getBoolean("showEvents", true);
+        inkView.setShowEvents(showEvents);
         // Pantalla completa: la columna flota en el hueco lateral que deja la hoja.
         FrameLayout.LayoutParams inkLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
@@ -586,6 +590,7 @@ public final class MainActivity extends Activity
             public void run() {
                 String error = null;
                 boolean changed = false;
+                long t0 = System.currentTimeMillis();
                 try {
                     LocalDate t = LocalDate.now();
                     LocalDate from = t.minusDays(60);
@@ -595,6 +600,7 @@ public final class MainActivity extends Activity
                 } catch (Exception e) {
                     error = e.getMessage() == null ? e.toString() : e.getMessage();
                 }
+                lastSyncMs = System.currentTimeMillis() - t0;
                 final String err = error;
                 final boolean ch = changed;
                 runOnUiThread(new Runnable() {
@@ -653,7 +659,10 @@ public final class MainActivity extends Activity
             String when = at == 0L ? "nunca" : java.text.DateFormat.getDateTimeInstance(
                     java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(
                     new java.util.Date(at));
-            b.setMessage("Conectado. \u00daltima sincronizaci\u00f3n: " + when);
+            b.setMessage("Conectado. \u00daltima sincronizaci\u00f3n: " + when
+                    + "\nCitas guardadas: " + outlookStore.count()
+                    + "\nDuraci\u00f3n de la sincronizaci\u00f3n: " + lastSyncMs + " ms"
+                    + "\nDibujo de la \u00faltima hoja: " + inkView.lastDrawMs() + " ms");
             b.setPositiveButton("Sincronizar ahora", new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface d, int w) {
@@ -668,7 +677,16 @@ public final class MainActivity extends Activity
                     inkView.repaintNow();
                 }
             });
-            b.setNeutralButton("Cerrar", null);
+            b.setNeutralButton(showEvents ? "Ocultar citas" : "Mostrar citas",
+                    new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            showEvents = !showEvents;
+                            prefs.edit().putBoolean("showEvents", showEvents).apply();
+                            inkView.setShowEvents(showEvents);
+                            inkView.repaintNow();
+                        }
+                    });
         }
         b.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override

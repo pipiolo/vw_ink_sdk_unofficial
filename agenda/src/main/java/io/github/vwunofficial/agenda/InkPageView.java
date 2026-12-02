@@ -101,6 +101,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private int penMode;
     private int sideAction = 1;
     // herramienta elegida en el menu (0 boli, 3 resaltador) y espesores (0 normal, 1 grueso, 2 fino)
+    private boolean skipEmpty;
     private int toolMode;
     private int penLevel;
     private int hlLevel;
@@ -543,6 +544,64 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    void setSkipEmpty(boolean on) {
+        skipEmpty = on;
+    }
+
+    /** Hay algo escrito en esa hoja (o, en semana/mes/ano, en alguno de sus dias). */
+    private boolean hasInk(PageRef p, Set<LocalDate> days) {
+        if (store.exists(p.key())) {
+            return true;
+        }
+        switch (p.kind) {
+            case DAY:
+                return days.contains(p.date);
+            case WEEK:
+                for (int i = 0; i < 7; i++) {
+                    if (days.contains(p.date.plusDays(i))) {
+                        return true;
+                    }
+                }
+                return false;
+            case MONTH:
+                for (LocalDate d : days) {
+                    if (d.getYear() == p.date.getYear()
+                            && d.getMonthValue() == p.date.getMonthValue()) {
+                        return true;
+                    }
+                }
+                return false;
+            case YEAR:
+                for (LocalDate d : days) {
+                    if (d.getYear() == p.date.getYear()) {
+                        return true;
+                    }
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    /** Siguiente hoja del mismo nivel (dir = 1 o -1) que tenga algo escrito, o null. */
+    private PageRef shiftedWithInk(PageRef from, int dir) {
+        Set<LocalDate> days = store.daysWithInk();
+        int max = from.kind == PageRef.Kind.DAY ? 800 : from.kind == PageRef.Kind.WEEK ? 120
+                : from.kind == PageRef.Kind.MONTH ? 60 : 30;
+        for (int i = 1; i <= max; i++) {
+            PageRef c = from.shifted(dir * i);
+            if (hasInk(c, days)) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private void noMoreInk() {
+        android.widget.Toast.makeText(getContext(), "No hay m\u00e1s hojas con escritura",
+                android.widget.Toast.LENGTH_SHORT).show();
+    }
+
     /** Hueco reservado a la izquierda (columna de iconos): la hoja se desplaza a la derecha. */
     public void setLeftInset(int px) {
         leftInset = Math.max(0, px);
@@ -945,8 +1004,17 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 notifyState();
             }
         } else if (h.target != null && listener != null) {
+            PageRef tgt = h.target;
+            if (skipEmpty && ref != null && tgt.kind == ref.kind && !tgt.equals(ref)
+                    && ref.kind != PageRef.Kind.TODO && ref.kind != PageRef.Kind.NOTES) {
+                tgt = shiftedWithInk(ref, tgt.date.isAfter(ref.date) ? 1 : -1);
+                if (tgt == null) {
+                    noMoreInk();
+                    return;
+                }
+            }
             flushSave();
-            listener.onNavigate(h.target);
+            listener.onNavigate(tgt);
         }
     }
 
@@ -1015,7 +1083,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         PageRef target = null;
         if (horizontal && (ref.kind == PageRef.Kind.YEAR || ref.kind == PageRef.Kind.MONTH
                 || ref.kind == PageRef.Kind.WEEK || ref.kind == PageRef.Kind.DAY)) {
-            target = ref.shifted(forward ? 1 : -1);
+            if (skipEmpty) {
+                target = shiftedWithInk(ref, forward ? 1 : -1);
+                if (target == null) {
+                    noMoreInk();
+                }
+            } else {
+                target = ref.shifted(forward ? 1 : -1);
+            }
         } else {
             target = forward ? ref.nextSheet() : ref.prevSheet();
             if (forward && target != null && !sheetExists(target) && !hasContent()) {

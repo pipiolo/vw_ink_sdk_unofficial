@@ -257,9 +257,9 @@ final class Templates {
                        Set<LocalDate> inkDays, long checks, Task[] tasks) {
         c = canvas;
         hs = new ArrayList<>();
-        int aw = Math.max(1, w - leftInset);
-        s = Math.min(aw / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
-        ox = leftInset + (aw - StrokeRenderer.PAGE_W * s) / 2f;
+        s = Math.min(w / StrokeRenderer.PAGE_W, h / StrokeRenderer.PAGE_H);
+        float spare = w - StrokeRenderer.PAGE_W * s;
+        ox = Math.round(Math.min(spare, Math.max(spare / 2f, leftInset)));
         c.drawColor(Color.WHITE);
         c.save();
         c.translate(ox, 0f);

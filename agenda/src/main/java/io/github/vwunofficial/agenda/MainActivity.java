@@ -10,7 +10,6 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -18,9 +17,6 @@ import android.widget.Toast;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.github.vwunofficial.ink.ViwoodsEinkMode;
 
@@ -43,9 +39,6 @@ public final class MainActivity extends Activity
     private IconButton penButton;
     private IconButton hlButton;
     private int barPx;
-    private Button diagButton;
-    private boolean diag;
-    private static final boolean OUTLOOK_ENABLED = false;
     private LinearLayout levelBar;
     private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
     private int cellPx;
@@ -57,12 +50,6 @@ public final class MainActivity extends Activity
     private boolean eraserOn = true;
     private Button eraserButton;
     private Button skipButton;
-    private OutlookStore outlookStore;
-    private OutlookClient outlook;
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private boolean syncing;
-    private boolean showEvents = true;
-    private long lastSyncMs;
     private boolean skipEmpty;
     private IconButton taskButton;
     private IconButton okButton;
@@ -119,22 +106,6 @@ public final class MainActivity extends Activity
         inkView.setSideAction(sideAction);
         inkView.setRestoreMode(restoreMode);
         inkView.setLeftInset(0);
-        final SharedPreferences op = getSharedPreferences("outlook", MODE_PRIVATE);
-        outlookStore = new OutlookStore(getFilesDir());
-        outlook = new OutlookClient(new OutlookClient.Settings() {
-            @Override
-            public String get(String key) {
-                return op.getString(key, "");
-            }
-
-            @Override
-            public void put(String key, String value) {
-                op.edit().putString(key, value).apply();
-            }
-        });
-        // Outlook en pausa: el codigo sigue ahi, pero no se usa ni se dibuja.
-        showEvents = false;
-        inkView.setShowEvents(false);
         // La hoja ocupa todo lo que deja la barra superior.
         barPx = cell;
         FrameLayout.LayoutParams inkLp = new FrameLayout.LayoutParams(
@@ -379,17 +350,6 @@ public final class MainActivity extends Activity
             }
         });
         settingsRow.addView(skipButton, weight(1f));
-        diagButton = button("", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                diag = !diag;
-                prefs.edit().putBoolean("diag", diag).apply();
-                diagButton.setText(diag ? "Diag: s\u00ed" : "Diag: no");
-            }
-        });
-        diag = prefs.getBoolean("diag", false);
-        diagButton.setText(diag ? "Diag: s\u00ed" : "Diag: no");
-        settingsRow.addView(diagButton, weight(1f));
         for (int i = 0; i < settingsRow.getChildCount(); i++) {
             ((Button) settingsRow.getChildAt(i)).setTextSize(12f);
         }
@@ -433,10 +393,6 @@ public final class MainActivity extends Activity
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (OUTLOOK_ENABLED && outlook.connected()
-                && System.currentTimeMillis() - outlookStore.syncedAt() > 10L * 60L * 1000L) {
-            syncOutlook(false);
-        }
         show(current);
     }
 
@@ -486,16 +442,7 @@ public final class MainActivity extends Activity
             updateLassoButton();
         }
         shown = page;
-        inkView.resetCounters();
         inkView.setPage(page, ctxDate, lastTodo);
-        if (diag && changed) {
-            inkView.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    Toast.makeText(MainActivity.this, inkView.counters(), Toast.LENGTH_LONG).show();
-                }
-            }, 2500L);
-        }
         updateBar();
         if (changed && autoEvery > 0 && ++pageChanges % autoEvery == 0) {
             inkView.fullRefresh(restoreMode);
@@ -592,195 +539,6 @@ public final class MainActivity extends Activity
     }
 
     /** Aplica la herramienta, los espesores y el borrador, y los guarda. */
-    // ------------------------------------------------------------------ Outlook
-
-    private void syncOutlook(final boolean manual) {
-        if (!outlook.connected()) {
-            if (manual) {
-                Toast.makeText(this, "Outlook no est\u00e1 conectado", Toast.LENGTH_SHORT).show();
-            }
-            return;
-        }
-        if (syncing) {
-            return;
-        }
-        syncing = true;
-        io.execute(new Runnable() {
-            @Override
-            public void run() {
-                String error = null;
-                boolean changed = false;
-                long t0 = System.currentTimeMillis();
-                try {
-                    LocalDate t = LocalDate.now();
-                    LocalDate from = t.minusDays(60);
-                    LocalDate to = t.plusDays(240);
-                    List<OEvent> list = outlook.fetchEvents(from, to);
-                    changed = outlookStore.replace(list, from, to, System.currentTimeMillis());
-                } catch (Exception e) {
-                    error = e.getMessage() == null ? e.toString() : e.getMessage();
-                }
-                lastSyncMs = System.currentTimeMillis() - t0;
-                final String err = error;
-                final boolean ch = changed;
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        syncing = false;
-                        if (err != null) {
-                            if (manual) {
-                                Toast.makeText(MainActivity.this, "Outlook: " + err,
-                                        Toast.LENGTH_LONG).show();
-                            }
-                            return;
-                        }
-                        if (manual) {
-                            Toast.makeText(MainActivity.this, "Outlook sincronizado",
-                                    Toast.LENGTH_SHORT).show();
-                        }
-                        if (ch && (current.kind == PageRef.Kind.DAY
-                                || current.kind == PageRef.Kind.WEEK)) {
-                            inkView.repaintNow();
-                        }
-                    }
-                });
-            }
-        });
-    }
-
-    private void showOutlookDialog() {
-        inkView.stopInk();
-        AlertDialog.Builder b = new AlertDialog.Builder(this);
-        b.setTitle("Outlook");
-        if (outlook.clientId().isEmpty()) {
-            final EditText in = new EditText(this);
-            in.setHint("ID de aplicaci\u00f3n (cliente)");
-            in.setSingleLine(true);
-            b.setMessage("Pega el ID de aplicaci\u00f3n (cliente) que creaste en Microsoft Entra.");
-            b.setView(in);
-            b.setPositiveButton("Guardar", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    outlook.setClientId(in.getText().toString());
-                }
-            });
-            b.setNegativeButton("Cancelar", null);
-        } else if (!outlook.connected()) {
-            b.setMessage("Falta conectar con tu cuenta de Microsoft.");
-            b.setPositiveButton("Conectar", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    startOutlookLogin();
-                }
-            });
-            b.setNegativeButton("Cancelar", null);
-        } else {
-            long at = outlookStore.syncedAt();
-            String when = at == 0L ? "nunca" : java.text.DateFormat.getDateTimeInstance(
-                    java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(
-                    new java.util.Date(at));
-            b.setMessage("Conectado. \u00daltima sincronizaci\u00f3n: " + when
-                    + "\nCitas guardadas: " + outlookStore.count()
-                    + "\nDuraci\u00f3n de la sincronizaci\u00f3n: " + lastSyncMs + " ms"
-                    + "\nDibujo de la \u00faltima hoja: " + inkView.lastDrawMs() + " ms");
-            b.setPositiveButton("Sincronizar ahora", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    syncOutlook(true);
-                }
-            });
-            b.setNegativeButton("Desconectar", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int w) {
-                    outlook.disconnect();
-                    outlookStore.clear();
-                    inkView.repaintNow();
-                }
-            });
-            b.setNeutralButton(showEvents ? "Ocultar citas" : "Mostrar citas",
-                    new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface d, int w) {
-                            showEvents = !showEvents;
-                            prefs.edit().putBoolean("showEvents", showEvents).apply();
-                            inkView.setShowEvents(showEvents);
-                            inkView.repaintNow();
-                        }
-                    });
-        }
-        b.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override
-            public void onDismiss(DialogInterface d) {
-                if (resumed) {
-                    inkView.startInk();
-                }
-            }
-        });
-        b.show();
-    }
-
-    private void startOutlookLogin() {
-        inkView.stopInk();
-        final AtomicBoolean cancel = new AtomicBoolean(false);
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("Conectar Outlook")
-                .setMessage("Pidiendo el c\u00f3digo a Microsoft...")
-                .setNegativeButton("Cancelar", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        cancel.set(true);
-                    }
-                })
-                .setOnDismissListener(new DialogInterface.OnDismissListener() {
-                    @Override
-                    public void onDismiss(DialogInterface d) {
-                        cancel.set(true);
-                        if (resumed) {
-                            inkView.startInk();
-                        }
-                    }
-                })
-                .create();
-        dlg.show();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final OutlookClient.DeviceCode dc = outlook.startDeviceLogin();
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            dlg.setMessage("1. En tu m\u00f3vil u ordenador abre:\n" + dc.uri
-                                    + "\n\n2. Escribe este c\u00f3digo:\n" + dc.userCode
-                                    + "\n\n3. Inicia sesi\u00f3n y acepta. Esta ventana se cierra sola.");
-                        }
-                    });
-                    final boolean ok = outlook.waitForLogin(dc, cancel);
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (ok) {
-                                dlg.dismiss();
-                                Toast.makeText(MainActivity.this, "Outlook conectado",
-                                        Toast.LENGTH_SHORT).show();
-                                syncOutlook(true);
-                            }
-                        }
-                    });
-                } catch (final Exception e) {
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            dlg.dismiss();
-                            Toast.makeText(MainActivity.this, "No se pudo conectar: "
-                                    + e.getMessage(), Toast.LENGTH_LONG).show();
-                        }
-                    });
-                }
-            }
-        }).start();
-    }
-
     private void hideLevels() {
         levelsFor = 0;
         levelBar.setVisibility(View.GONE);

@@ -17,7 +17,7 @@ import java.util.Set;
 
 /** Identifica una hoja de la agenda: ano, mes, semana, dia, notas del dia o To Do. */
 final class PageRef {
-    enum Kind { YEAR, MONTH, WEEK, DAY, NOTES, TODO }
+    enum Kind { YEAR, MONTH, WEEK, DAY, NOTES, TODO, DONE }
 
     final Kind kind;
     final LocalDate date; // null en TODO
@@ -53,6 +53,10 @@ final class PageRef {
         return new PageRef(Kind.TODO, null, Math.max(1, n));
     }
 
+    static PageRef done(int n) {
+        return new PageRef(Kind.DONE, null, Math.max(1, n));
+    }
+
     String key() {
         switch (kind) {
             case YEAR:
@@ -65,6 +69,8 @@ final class PageRef {
                 return "day_" + date;
             case NOTES:
                 return "notes_" + date + "_" + n;
+            case DONE:
+                return "done_" + n;
             default:
                 return "todo_" + n;
         }
@@ -72,7 +78,7 @@ final class PageRef {
 
     /** La hoja del ano es solo un indice: no admite escritura. */
     boolean inkable() {
-        return kind != Kind.YEAR;
+        return kind != Kind.YEAR && kind != Kind.DONE;
     }
 
     /** Hojas de notas del dia: se renumeran al borrar una (las del To Do no). */
@@ -93,6 +99,8 @@ final class PageRef {
                 return day(LocalDate.parse(k.substring(4)));
             } else if (k.startsWith("notes_")) {
                 return notes(LocalDate.parse(k.substring(6, 16)), Integer.parseInt(k.substring(17)));
+            } else if (k.startsWith("done_")) {
+                return done(Integer.parseInt(k.substring(5)));
             } else if (k.startsWith("todo_")) {
                 return todo(Integer.parseInt(k.substring(5)));
             }
@@ -128,6 +136,8 @@ final class PageRef {
                 return n > 1 ? notes(date, n - 1) : day(date);
             case TODO:
                 return n > 1 ? todo(n - 1) : null;
+            case DONE:
+                return n > 1 ? done(n - 1) : null;
             default:
                 return null;
         }
@@ -141,6 +151,8 @@ final class PageRef {
                 return notes(date, n + 1);
             case TODO:
                 return todo(n + 1);
+            case DONE:
+                return done(n + 1);
             default:
                 return null;
         }
@@ -287,6 +299,9 @@ final class Templates {
                 break;
             case NOTES:
                 notes(ref);
+                break;
+            case DONE:
+                done(ref, tasks);
                 break;
             default:
                 todo(ref, checks, tasks);
@@ -444,10 +459,20 @@ final class Templates {
                 ln(xS, uy, xS + wS, uy, rule);
                 break;
             case TODO:
+            case DONE:
                 ln(rxx - wT, uy, rxx, uy, rule);
                 break;
             default:
                 break;
+        }
+        if (ref.kind == PageRef.Kind.TODO) {
+            // boton "Completadas": abre la lista de tareas hechas
+            float wC = tw("Completadas", fs, false);
+            float bx1 = rxx - wT - 30f;
+            float bx0 = bx1 - wC - 20f;
+            rc(bx0, HS + 14f, bx1, HS + 46f, box);
+            text("Completadas", bx0 + 10f, y, fs, false, Paint.Align.LEFT, Color.BLACK);
+            link(bx0 - 4f, HS + 8f, bx1 + 4f, HS + 52f, PageRef.done(1));
         }
         ln(14f, HS + 58f, rxx, HS + 58f, rule);
         link(xA - 8f, HS + 8f, xA + wA + 8f, HS + 62f, PageRef.year(ctx.getYear()));
@@ -705,6 +730,37 @@ final class Templates {
                 }
                 toggleSpot(2f, top - 12f, 46f, top + 20f, k);
             }
+        }
+    }
+
+    /** Lista de tareas completadas: casilla marcada + escritura. Tocar la casilla la reabre. */
+    private void done(PageRef ref, Task[] tasks) {
+        title("COMPLETADAS - " + ref.n);
+        boolean any = false;
+        for (int k = 0; k < TODO_ROWS; k++) {
+            Task t = tasks != null && k < tasks.length ? tasks[k] : null;
+            if (t == null) {
+                continue;
+            }
+            any = true;
+            float top = 106f + TodoLayout.ROW_H * k;
+            rc(14f, top - 6f, 32f, top + 12f, box);
+            // check dentro de la casilla
+            float w0 = chev.getStrokeWidth();
+            chev.setStrokeWidth(2.8f);
+            c.drawLine(17.5f, top + 3.5f, 22f, top + 8.5f, chev);
+            c.drawLine(22f, top + 8.5f, 29.5f, top - 3.5f, chev);
+            chev.setStrokeWidth(w0);
+            ln(40f, top + 12f, rx(), top + 12f, thin);
+            drawTask(t, 40f, top + 12f, rx() - 44f);
+            taskSpot(2f, top - 12f, 46f, top + 20f, t.id);
+            PageRef origin = PageRef.fromKey(t.originKey);
+            if (origin != null) {
+                link(48f, top - 10f, rx(), top + 14f, origin);
+            }
+        }
+        if (!any) {
+            text("No hay tareas completadas", 40f, 106f + 12f, 14f, false, Paint.Align.LEFT, GRAY);
         }
     }
 

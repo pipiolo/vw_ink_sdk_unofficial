@@ -381,9 +381,9 @@ final class Templates {
             text(MES[m - 1].toUpperCase(ES), bx + 87f, by + 16f, 11f, true, Paint.Align.CENTER,
                     Color.BLACK);
             link(bx, by + 2f, bx + 174f, by + 20f, PageRef.month(LocalDate.of(year, m, 1)));
-            text("SEM.", bx + 12f, by + 33f, 6f, true, Paint.Align.CENTER, Color.BLACK);
+            text("SEM.", bx + 12f, by + 34f, 7.5f, true, Paint.Align.CENTER, Color.BLACK);
             for (int k = 0; k < 7; k++) {
-                text(LMX[k], bx + 36.5f + 21f * k, by + 33f, 7f, true, Paint.Align.CENTER,
+                text(LMX[k], bx + 36.5f + 21f * k, by + 34f, 9.5f, true, Paint.Align.CENTER,
                         Color.BLACK);
             }
             YearMonth ym = YearMonth.of(year, m);
@@ -394,7 +394,7 @@ final class Templates {
             for (int r = 0; r < rows; r++) {
                 float ty = by + 41f + 18f * r;
                 LocalDate rowMon = first.minusDays(off).plusDays(7L * r);
-                text(String.valueOf(isoWeek(rowMon)), bx + 12f, ty + 10f, 8f, false,
+                text(String.valueOf(isoWeek(rowMon)), bx + 12f, ty + 11f, 10.5f, false,
                         Paint.Align.CENTER, Color.BLACK);
                 link(bx + 2f, ty - 3f, bx + 23f, ty + 15f, PageRef.week(rowMon));
             }
@@ -403,13 +403,13 @@ final class Templates {
                 float cx = bx + 36.5f + 21f * (pos % 7);
                 float ty = by + 41f + 18f * (pos / 7);
                 LocalDate date = first.plusDays(day - 1);
-                text(String.valueOf(day), cx, ty + 10f, 9f, false, Paint.Align.CENTER,
+                text(String.valueOf(day), cx, ty + 11f, 11f, false, Paint.Align.CENTER,
                         Color.BLACK);
                 if (ink != null && ink.contains(date)) {
-                    c.drawRect(cx - 5f, ty + 12f, cx + 5f, ty + 14f, fillP);
+                    c.drawRect(cx - 5f, ty + 13.5f, cx + 5f, ty + 15.5f, fillP);
                 }
                 if (date.equals(today)) {
-                    c.drawRect(cx - 9f, ty - 2f, cx + 9f, ty + 14f, rule);
+                    c.drawRect(cx - 9.5f, ty - 2f, cx + 9.5f, ty + 16f, rule);
                 }
                 link(cx - 10f, ty - 3f, cx + 10f, ty + 15f, PageRef.day(date));
             }

@@ -494,6 +494,7 @@ public final class MainActivity extends Activity
             return;
         }
         taskStore.add(sel, current.key());
+        inkView.redraw();
         Toast.makeText(this, "Tarea a\u00f1adida al To Do", Toast.LENGTH_SHORT).show();
         setLasso(false, false);
         inkView.fullRefresh(restoreMode);

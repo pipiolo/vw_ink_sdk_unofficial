@@ -212,6 +212,12 @@ final class Templates {
         outlook = o;
     }
 
+    private volatile boolean showEvents = true;
+
+    void setShowEvents(boolean on) {
+        showEvents = on;
+    }
+
     void setLeftInset(int px) {
         leftInset = Math.max(0, px);
     }
@@ -593,7 +599,7 @@ final class Templates {
 
     /** Citas del dia sobre la columna SCHEDULE OUTLOOK (07:00 a 19:00). */
     private void dayEvents(LocalDate d) {
-        if (outlook == null) {
+        if (outlook == null || !showEvents) {
             return;
         }
         List<OEvent> all = outlook.forDay(d);
@@ -678,7 +684,7 @@ final class Templates {
 
     /** Citas de lunes a viernes en AGENDA RESUMIDA OUTLOOK: una por linea. */
     private void weekEvents(LocalDate mon, float tx0, float colW) {
-        if (outlook == null) {
+        if (outlook == null || !showEvents) {
             return;
         }
         for (int k = 0; k < 5; k++) {

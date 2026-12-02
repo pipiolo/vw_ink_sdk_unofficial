@@ -662,8 +662,9 @@ final class Templates {
             float lw = (156f - 40f) / lanes[i];
             float x0 = 40f + lane[i] * lw;
             float x1 = x0 + lw - 1f;
-            c.drawRect(x0, y0, x1, y1, evFill);
-            c.drawRect(x0, y0, x0 + 2f, y1, fillP);
+            // solo blanco y negro (el gris relleno estropea el refresco de esta pantalla)
+            c.drawRect(x0, y0, x1, y1, box);
+            c.drawRect(x0, y0, x0 + 2.5f, y1, fillP);
             float ty = y0 + 8.5f;
             clipText(e.subject, x0 + 4f, ty, 7f, x0 + 3f, y0, x1, y1);
             if (y1 - y0 >= 24f) {

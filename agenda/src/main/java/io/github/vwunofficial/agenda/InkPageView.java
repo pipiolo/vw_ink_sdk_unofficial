@@ -391,7 +391,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (bitmap == null || ref == null) {
             return;
         }
-        long l0 = System.nanoTime();
         PageData pd = store.load(ref.key());
         todoTasks = ref.kind == PageRef.Kind.TODO
                 ? TodoLayout.assign(ref.n, taskStore.pending(), occupancy()) : null;
@@ -408,29 +407,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             redrawLocked();
         }
         persisted = pd != null;
-        loadMs = (System.nanoTime() - l0) / 1000000L;
         pushFullRefresh();
         notifyState();
     }
 
-    int nRender;
-    int nDraw;
-    int nSize;
-    long loadMs;
-
-    void resetCounters() {
-        nRender = 0;
-        nDraw = 0;
-        nSize = 0;
-    }
-
-    String counters() {
-        return "renderNow=" + nRender + " onDraw=" + nDraw + " size=" + nSize + " carga=" + loadMs
-                + "ms plantilla=" + lastDrawMs + "ms";
-    }
-
     private void pushFullRefresh() {
-        nRender++;
         fullRect.set(0, 0, getWidth(), getHeight());
         if (controller.isRunning() && !fullRect.isEmpty()) {
             controller.renderNow(fullRect);
@@ -556,39 +537,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             bitmapCanvas.drawColor(Color.WHITE);
             return;
         }
-        long t0 = System.nanoTime();
         hotspots = templates.draw(bitmapCanvas, bitmap.getWidth(), bitmap.getHeight(), ref,
                 navCtx, lastTodo, inkDays, checks, todoTasks);
-        lastDrawMs = (System.nanoTime() - t0) / 1000000L;
         drawTaskMarksLocked();
         for (Stroke s : strokes) {
             StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
-        }
-    }
-
-    void setOutlook(OutlookStore o) {
-        synchronized (lock) {
-            templates.setOutlook(o);
-        }
-    }
-
-    /** Repinta la hoja y la manda a la pantalla (hilo principal), p. ej. tras sincronizar. */
-    void repaintNow() {
-        synchronized (lock) {
-            redrawLocked();
-        }
-        pushFullRefresh();
-    }
-
-    private volatile long lastDrawMs;
-
-    long lastDrawMs() {
-        return lastDrawMs;
-    }
-
-    void setShowEvents(boolean on) {
-        synchronized (lock) {
-            templates.setShowEvents(on);
         }
     }
 
@@ -653,12 +606,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     /** Hueco reservado a la izquierda (columna de iconos): la hoja se desplaza a la derecha. */
     public void setLeftInset(int px) {
         leftInset = Math.max(0, px);
-        templates.setLeftInset(leftInset);
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        nSize++;
         if (w <= 0 || h <= 0) {
             return;
         }
@@ -677,7 +628,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     @Override
     protected void onDraw(Canvas canvas) {
-        nDraw++;
         if (bitmap != null) {
             canvas.drawBitmap(bitmap, 0, 0, bitmapPaint);
         }

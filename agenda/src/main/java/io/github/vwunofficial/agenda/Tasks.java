@@ -254,8 +254,8 @@ final class TaskStore {
  */
 final class TodoLayout {
     static final int ROWS = 23;
-    private static final float FIRST_BAND = 94f;
-    private static final float ROW_H = 30.855f;
+    private static final float FIRST_BAND = 106f - 12f - Templates.HS;
+    static final float ROW_H = 33.94f;
 
     interface Occupancy {
         /** Filas ocupadas (escritura libre o casilla a mano) de la hoja n (desde 1). */

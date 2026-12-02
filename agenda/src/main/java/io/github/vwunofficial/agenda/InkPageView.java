@@ -52,6 +52,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
         /** Se ha tocado la casilla de una tarea del To Do. */
         void onCompleteTask(long taskId);
+
+        /** Reabre una tarea completada (desde la hoja de completadas). */
+        void onReopenTask(long taskId);
     }
 
     private static final int DIRTY_PAD_PX = 24;
@@ -393,7 +396,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
         PageData pd = store.load(ref.key());
         todoTasks = ref.kind == PageRef.Kind.TODO
-                ? TodoLayout.assign(ref.n, taskStore.pending(), occupancy()) : null;
+                ? TodoLayout.assign(ref.n, taskStore.pending(), occupancy())
+                : ref.kind == PageRef.Kind.DONE ? taskStore.doneSheet(ref.n) : null;
         inkDays = (ref.kind == PageRef.Kind.YEAR || ref.kind == PageRef.Kind.MONTH)
                 ? store.daysWithInk() : Collections.<LocalDate>emptySet();
         synchronized (lock) {
@@ -492,15 +496,21 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             }
             float cy = t.oy + t.h / 2f;
             if (t.done) {
-                // tarea hecha: un check en lugar de la estrella
+                // tarea hecha: casilla con un check dentro, en lugar de la estrella
+                float half = rad * 0.95f;
                 starPaint.setStyle(Paint.Style.STROKE);
                 starPaint.setStrokeCap(Paint.Cap.ROUND);
                 starPaint.setStrokeJoin(Paint.Join.ROUND);
-                starPaint.setStrokeWidth(3.2f * scale);
+                starPaint.setStrokeWidth(2f);
+                bitmapCanvas.drawRect(Math.round((cx - half) * scale + offX) + 0f,
+                        Math.round((cy - half) * scale) + 0f,
+                        Math.round((cx + half) * scale + offX) + 0f,
+                        Math.round((cy + half) * scale) + 0f, starPaint);
+                starPaint.setStrokeWidth(3f);
                 starPath.reset();
-                starPath.moveTo((cx - rad * 0.9f) * scale + offX, (cy + rad * 0.05f) * scale);
-                starPath.lineTo((cx - rad * 0.25f) * scale + offX, (cy + rad * 0.75f) * scale);
-                starPath.lineTo((cx + rad * 1.0f) * scale + offX, (cy - rad * 0.8f) * scale);
+                starPath.moveTo((cx - half * 0.55f) * scale + offX, (cy + half * 0.05f) * scale);
+                starPath.lineTo((cx - half * 0.1f) * scale + offX, (cy + half * 0.55f) * scale);
+                starPath.lineTo((cx + half * 0.65f) * scale + offX, (cy - half * 0.5f) * scale);
                 bitmapCanvas.drawPath(starPath, starPaint);
                 starPaint.setStyle(Paint.Style.FILL);
                 continue;
@@ -645,12 +655,19 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     /** Numero de hojas del To Do (las que tienen tareas o escritura, minimo 1). */
+    int doneSheetCount() {
+        return taskStore.doneSheetCount();
+    }
+
     int todoSheetCount() {
         return TodoLayout.sheetCount(taskStore.pending(), occupancy(), store.maxIndex("todo_"));
     }
 
     /** Si la hoja existe ya (con contenido, o repartida por el To Do). */
     boolean sheetExists(PageRef p) {
+        if (p.kind == PageRef.Kind.DONE) {
+            return p.n <= taskStore.doneSheetCount();
+        }
         return p.kind == PageRef.Kind.TODO ? p.n <= todoSheetCount() : store.exists(p.key());
     }
 
@@ -989,7 +1006,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
         if (h.taskId >= 0L) {
             if (listener != null) {
-                listener.onCompleteTask(h.taskId);
+                if (ref != null && ref.kind == PageRef.Kind.DONE) {
+                    listener.onReopenTask(h.taskId);
+                } else {
+                    listener.onCompleteTask(h.taskId);
+                }
             }
         } else if (h.toggle >= 0) {
             boolean empty;

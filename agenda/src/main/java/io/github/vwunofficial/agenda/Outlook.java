@@ -223,6 +223,8 @@ final class OutlookStore {
     private long syncedAt;
     private LocalDate from;
     private LocalDate to;
+    private final Map<LocalDate, List<OEvent>> dayCache = new HashMap<>();
+    private final Object fileLock = new Object();
 
     OutlookStore(File baseDir) {
         file = new File(baseDir, "outlook.dat");
@@ -238,7 +240,15 @@ final class OutlookStore {
     }
 
     /** Citas que tocan ese dia: primero las de todo el dia, luego por hora de inicio. */
+    synchronized int count() {
+        return events.size();
+    }
+
     synchronized List<OEvent> forDay(LocalDate d) {
+        List<OEvent> hit = dayCache.get(d);
+        if (hit != null) {
+            return hit;
+        }
         List<OEvent> out = new ArrayList<>();
         for (OEvent e : events) {
             if (e.touches(d)) {
@@ -254,17 +264,32 @@ final class OutlookStore {
                 return a.start.compareTo(b.start);
             }
         });
+        dayCache.put(d, out);
         return out;
     }
 
     /** Cambia todo el contenido; devuelve true si las citas son distintas de las que habia. */
-    synchronized boolean replace(List<OEvent> list, LocalDate f, LocalDate t, long when) {
-        boolean changed = signature(list) != signature(events);
-        events = new ArrayList<>(list);
-        from = f;
-        to = t;
-        syncedAt = when;
-        save();
+    boolean replace(List<OEvent> list, LocalDate f, LocalDate t, long when) {
+        List<OEvent> sorted = new ArrayList<>(list);
+        Collections.sort(sorted, new Comparator<OEvent>() {
+            @Override
+            public int compare(OEvent a, OEvent b) {
+                int c = a.start.compareTo(b.start);
+                return c != 0 ? c : a.id.compareTo(b.id);
+            }
+        });
+        boolean changed;
+        synchronized (this) {
+            changed = signature(sorted) != signature(events);
+            events = sorted;
+            from = f;
+            to = t;
+            syncedAt = when;
+            dayCache.clear();
+        }
+        synchronized (fileLock) {
+            save(sorted, f, t, when);
+        }
         return changed;
     }
 
@@ -273,6 +298,7 @@ final class OutlookStore {
         from = null;
         to = null;
         syncedAt = 0L;
+        dayCache.clear();
         file.delete();
     }
 
@@ -320,7 +346,7 @@ final class OutlookStore {
         }
     }
 
-    private void save() {
+    private void save(List<OEvent> events, LocalDate from, LocalDate to, long syncedAt) {
         File tmp = new File(file.getParentFile(), "outlook.part");
         try (DataOutputStream out = new DataOutputStream(
                 new BufferedOutputStream(new FileOutputStream(tmp)))) {

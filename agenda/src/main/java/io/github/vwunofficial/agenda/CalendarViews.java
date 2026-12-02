@@ -285,6 +285,9 @@ final class Templates {
         pw = StrokeRenderer.pageW(w, h);
         s = Math.min(w / pw, h / StrokeRenderer.PAGE_H);
         ox = Math.round((w - pw * s) / 2f);
+        boxPx = Math.max(1, Math.round(1f * s));
+        rulePx = Math.max(2, Math.round(1.4f * s));
+        thinPx = Math.max(1, Math.round(0.8f * s));
         c.drawColor(Color.WHITE);
         c.save();
         c.translate(ox, -HS * s);
@@ -316,6 +319,60 @@ final class Templates {
 
     // ------------------------------------------------------------------ utilidades
 
+
+    // ---- Lineas y recuadros alineados a pixeles enteros (nitidez en la pantalla E Ink) ----
+    private int boxPx = 2;
+    private int rulePx = 3;
+    private int thinPx = 2;
+
+    private int pxOf(Paint p) {
+        if (p == box) {
+            return boxPx;
+        }
+        if (p == rule) {
+            return rulePx;
+        }
+        if (p == thin) {
+            return thinPx;
+        }
+        return 0;
+    }
+
+    /** Coordenada x de pagina ajustada al pixel (centro del pixel si el grosor es impar). */
+    private float snapX(float u, int wpx) {
+        float half = (wpx % 2 != 0) ? 0.5f : 0f;
+        return (Math.round(ox + u * s - half) + half - ox) / s;
+    }
+
+    private float snapY(float u, int wpx) {
+        float half = (wpx % 2 != 0) ? 0.5f : 0f;
+        return (Math.round((u - HS) * s - half) + half) / s + HS;
+    }
+
+    private void ln(float x0, float y0, float x1, float y1, Paint p) {
+        int wpx = pxOf(p);
+        if (wpx > 0 && (x0 == x1 || y0 == y1)) {
+            float w = p.getStrokeWidth();
+            p.setStrokeWidth(wpx / s);
+            c.drawLine(snapX(x0, wpx), snapY(y0, wpx), snapX(x1, wpx), snapY(y1, wpx), p);
+            p.setStrokeWidth(w);
+        } else {
+            c.drawLine(x0, y0, x1, y1, p);
+        }
+    }
+
+    private void rc(float x0, float y0, float x1, float y1, Paint p) {
+        int wpx = pxOf(p);
+        if (wpx > 0) {
+            float w = p.getStrokeWidth();
+            p.setStrokeWidth(wpx / s);
+            c.drawRect(snapX(x0, wpx), snapY(y0, wpx), snapX(x1, wpx), snapY(y1, wpx), p);
+            p.setStrokeWidth(w);
+        } else {
+            c.drawRect(snapX(x0, 0), snapY(y0, 0), snapX(x1, 0), snapY(y1, 0), p);
+        }
+    }
+
     private void link(float x0, float y0, float x1, float y1, PageRef target) {
         hs.add(new Hotspot(new RectF(ox + x0 * s, (y0 - HS) * s, ox + x1 * s, (y1 - HS) * s), target, -1,
                 -1L));
@@ -344,11 +401,11 @@ final class Templates {
     }
 
     private void hline(float x0, float x1, float y) {
-        c.drawLine(x0, y, x1, y, thin);
+        ln(x0, y, x1, y, thin);
     }
 
     private void labelBox(float x0, float y0, float x1, float y1, String label) {
-        c.drawRect(x0, y0, x1, y1, box);
+        rc(x0, y0, x1, y1, box);
         text(label, x0 + 5f, y0 + (y1 - y0) / 2f + 4f, 11f, false, Paint.Align.LEFT, Color.BLACK);
     }
 
@@ -398,21 +455,21 @@ final class Templates {
         float uy = y + 5f;
         switch (ref.kind) {
             case YEAR:
-                c.drawLine(xA, uy, xA + wA, uy, rule);
+                ln(xA, uy, xA + wA, uy, rule);
                 break;
             case MONTH:
-                c.drawLine(xM, uy, xM + wM, uy, rule);
+                ln(xM, uy, xM + wM, uy, rule);
                 break;
             case WEEK:
-                c.drawLine(xS, uy, xS + wS, uy, rule);
+                ln(xS, uy, xS + wS, uy, rule);
                 break;
             case TODO:
-                c.drawLine(rxx - wT, uy, rxx, uy, rule);
+                ln(rxx - wT, uy, rxx, uy, rule);
                 break;
             default:
                 break;
         }
-        c.drawLine(14f, HS + 58f, rxx, HS + 58f, rule);
+        ln(14f, HS + 58f, rxx, HS + 58f, rule);
         link(xA - 8f, HS + 8f, xA + wA + 8f, HS + 62f, PageRef.year(ctx.getYear()));
         link(xM - 8f, HS + 8f, xM + wM + 8f, HS + 62f, PageRef.month(ctx));
         link(xS - 8f, HS + 8f, xS + wS + 8f, HS + 62f, PageRef.week(ctx));
@@ -438,7 +495,7 @@ final class Templates {
             float left = 14f + (bw + 8f) * col;
             float bx = left + 5f;
             float by = 96f + 180f * row;
-            c.drawRect(left, by, left + bw, by + 175f, box);
+            rc(left, by, left + bw, by + 175f, box);
             text(MES[m - 1].toUpperCase(ES), bx + 87f * fx, by + 17f, 12f, true,
                     Paint.Align.CENTER, Color.BLACK);
             link(bx, by + 2f, bx + 174f * fx, by + 21f, PageRef.month(LocalDate.of(year, m, 1)));
@@ -467,10 +524,10 @@ final class Templates {
                 text(String.valueOf(day), cx, ty + 12f, 12f, false, Paint.Align.CENTER,
                         Color.BLACK);
                 if (ink != null && ink.contains(date)) {
-                    c.drawRect(cx - 5f, ty + 14.5f, cx + 5f, ty + 16.5f, fillP);
+                    rc(cx - 5f, ty + 14.5f, cx + 5f, ty + 16.5f, fillP);
                 }
                 if (date.equals(today)) {
-                    c.drawRect(cx - 9.5f * fx, ty - 2f, cx + 9.5f * fx, ty + 18f, rule);
+                    rc(cx - 9.5f * fx, ty - 2f, cx + 9.5f * fx, ty + 18f, rule);
                 }
                 link(cx - 10f * fx, ty - 3f, cx + 10f * fx, ty + 17f, PageRef.day(date));
             }
@@ -508,7 +565,7 @@ final class Templates {
             link(14f, y0, 60f, y0 + rh, PageRef.week(rowMon));
             for (int k = 0; k < 7; k++) {
                 float x0 = gx0 + k * cw;
-                c.drawRect(x0, y0, x0 + cw, y0 + rh, box);
+                rc(x0, y0, x0 + cw, y0 + rh, box);
                 int idx = r * 7 + k - off;
                 if (idx < 0 || idx >= len) {
                     continue;
@@ -517,10 +574,10 @@ final class Templates {
                 text(String.valueOf(idx + 1), x0 + cw / 2f, y0 + rh / 2f + 5.5f, 16f, false,
                         Paint.Align.CENTER, Color.BLACK);
                 if (ink != null && ink.contains(day)) {
-                    c.drawRect(x0 + cw - 12f, y0 + rh - 11f, x0 + cw - 6f, y0 + rh - 5f, fillP);
+                    rc(x0 + cw - 12f, y0 + rh - 11f, x0 + cw - 6f, y0 + rh - 5f, fillP);
                 }
                 if (day.equals(today)) {
-                    c.drawRect(x0 + 2f, y0 + 2f, x0 + cw - 2f, y0 + rh - 2f, rule);
+                    rc(x0 + 2f, y0 + 2f, x0 + cw - 2f, y0 + rh - 2f, rule);
                 }
                 link(x0, y0, x0 + cw, y0 + rh, PageRef.day(day));
             }
@@ -565,11 +622,11 @@ final class Templates {
         float gap = 28.4f;
         int nLines = 11;
         float bottom = line0 + gap * (nLines - 1) + 19f;
-        c.drawRect(tx0, top, rxx, bottom, box);
+        rc(tx0, top, rxx, bottom, box);
         for (int k = 0; k < 5; k++) {
             float x0 = tx0 + colW * k;
             if (k > 0) {
-                c.drawLine(x0, top, x0, bottom, box);
+                ln(x0, top, x0, bottom, box);
             }
             LocalDate day = mon.plusDays(k);
             text(DIA[k] + " " + day.getDayOfMonth(), x0 + colW / 2f, top + 24f, 13f, false,
@@ -604,7 +661,7 @@ final class Templates {
         link(166f, HS + 8f, 208f, HS + 54f, PageRef.day(d.plusDays(1)));
         text(String.valueOf(d.getDayOfMonth()), 76f, HS + 41f, 24f, false, Paint.Align.RIGHT,
                 Color.BLACK);
-        c.drawLine(81f, HS + 19f, 81f, HS + 43f, box);
+        ln(81f, HS + 19f, 81f, HS + 43f, box);
         text(DIA[d.getDayOfWeek().getValue() - 1], 90f, HS + 31f, 13f, false, Paint.Align.LEFT,
                 Color.BLACK);
         text(MES[d.getMonthValue() - 1] + " " + d.getYear(), 90f, HS + 42f, 10f, false,
@@ -613,7 +670,7 @@ final class Templates {
         labelBox(14f, 108f, 156f, 127f, "SCHEDULE OUTLOOK");
         for (int i = 0; i < 12; i++) {
             float y0 = 145f + DAY_HOUR * i;
-            c.drawLine(14f, y0, 156f, y0, box);
+            ln(14f, y0, 156f, y0, box);
             hline(14f, 156f, y0 + DAY_HOUR / 2f);
             text(String.format(ES, "%02d", 7 + i), 15f, y0 + 20f, 13f, false, Paint.Align.LEFT,
                     Color.BLACK);
@@ -720,8 +777,8 @@ final class Templates {
             float x0 = 40f + lane[i] * lw;
             float x1 = x0 + lw - 1f;
             // solo blanco y negro (el gris relleno estropea el refresco de esta pantalla)
-            c.drawRect(x0, y0, x1, y1, box);
-            c.drawRect(x0, y0, x0 + 2.5f, y1, fillP);
+            rc(x0, y0, x1, y1, box);
+            rc(x0, y0, x0 + 2.5f, y1, fillP);
             float ty = y0 + 8.5f;
             clipText(e.subject, x0 + 4f, ty, 7f, x0 + 3f, y0, x1, y1);
             if (y1 - y0 >= 24f) {
@@ -774,7 +831,7 @@ final class Templates {
         title("TO DO MASTER - " + ref.n);
         for (int k = 0; k < TODO_ROWS; k++) {
             float top = 106f + TodoLayout.ROW_H * k;
-            c.drawRect(14f, top, 24f, top + 10f, box);
+            rc(14f, top, 24f, top + 10f, box);
             hline(31f, rx(), top + 12f);
             Task t = tasks != null && k < tasks.length ? tasks[k] : null;
             if (t != null) {
@@ -786,8 +843,8 @@ final class Templates {
                 }
             } else {
                 if ((checks & (1L << k)) != 0L) {
-                    c.drawLine(15.5f, top + 5.5f, 19f, top + 9f, chev);
-                    c.drawLine(19f, top + 9f, 26f, top - 3f, chev);
+                    ln(15.5f, top + 5.5f, 19f, top + 9f, chev);
+                    ln(19f, top + 9f, 26f, top - 3f, chev);
                 }
                 toggleSpot(6f, top - 6f, 40f, top + 17f, k);
             }
@@ -811,7 +868,7 @@ final class Templates {
             for (int i = 0; i < segs; i++) {
                 int j = Math.min(i + 1, st.count - 1);
                 taskPen.setStrokeWidth(StrokeRenderer.widthFor(a[j * 3 + 2]) / s * wf);
-                c.drawLine(x0 + a[i * 3] * sc, y0 + a[i * 3 + 1] * sc,
+                ln(x0 + a[i * 3] * sc, y0 + a[i * 3 + 1] * sc,
                         x0 + a[j * 3] * sc, y0 + a[j * 3 + 1] * sc, taskPen);
             }
         }

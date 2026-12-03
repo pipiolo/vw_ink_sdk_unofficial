@@ -1395,6 +1395,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         current.add(e.x, e.y, pr(e));
         lastX = e.x;
         lastY = e.y;
+        if (pendingRestore != null) {
+            // Se empieza a escribir mientras sigue el modo de refresco temporal (GL16/GC):
+            // se vuelve ya al modo de escritura para que el trazo salga completo.
+            main.postAtFrontOfQueue(restoreRunnable);
+        }
         hlLive = draw && penMode == 3 && bitmap != null;
         if (hlLive) {
             if (hlBase == null || hlBase.getWidth() != bitmap.getWidth()

@@ -84,6 +84,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     private final ViwoodsInkController controller;
     private Bitmap bitmap;
+
+    /** Hoja sin tinta (plantilla y marcas): permite repintar solo la zona que se borra. */
+    private Bitmap baseBmp;
+    private Canvas baseCanvas;
+    private boolean baseValid;
+    /** Zona borrada durante el gesto del borrador, para refrescarla al levantar el lapiz. */
+    private final Rect eraseUnion = new Rect();
+    private boolean eraseHas;
     /** Copia de la hoja al empezar un resaltado: cada tramo se repinta sobre ella sin solapes. */
     private Bitmap hlBase;
     private Canvas hlBaseCanvas;
@@ -585,9 +593,32 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         hotspots = templates.draw(bitmapCanvas, bitmap.getWidth(), bitmap.getHeight(), ref,
                 navCtx, lastTodo, inkDays, checks, todoTasks);
         drawTaskMarksLocked();
+        if (baseBmp == null || baseBmp.getWidth() != bitmap.getWidth()
+                || baseBmp.getHeight() != bitmap.getHeight()) {
+            baseBmp = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(),
+                    Bitmap.Config.ARGB_8888);
+            baseCanvas = new Canvas(baseBmp);
+        }
+        baseCanvas.drawBitmap(bitmap, 0f, 0f, null);
+        baseValid = true;
         for (Stroke s : strokes) {
             StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
         }
+    }
+
+    /** Repinta solo una zona (plantilla + trazos): mucho mas rapido que toda la hoja. Bajo lock. */
+    private void redrawRegionLocked(Rect r) {
+        if (!baseValid || baseBmp == null || bitmapCanvas == null) {
+            redrawLocked();
+            return;
+        }
+        bitmapCanvas.save();
+        bitmapCanvas.clipRect(r);
+        bitmapCanvas.drawBitmap(baseBmp, 0f, 0f, null);
+        for (Stroke s : strokes) {
+            StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
+        }
+        bitmapCanvas.restore();
     }
 
     void setSkipEmpty(boolean on) {
@@ -667,6 +698,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             bitmapCanvas = new Canvas(bitmap);
             hlBase = null;
             hlBaseCanvas = null;
+            baseBmp = null;
+            baseCanvas = null;
+            baseValid = false;
             redrawLocked();
         }
         controller.refreshBitmap();
@@ -1259,6 +1293,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private Rect eraseEvent(ViwoodsInkEvent e) {
         dirty.setEmpty();
         if (e.isUpOrCancel() || strokes.isEmpty()) {
+            if (eraseHas) {
+                // al levantar el lapiz se vuelve a refrescar todo lo borrado en el gesto
+                dirty.set(eraseUnion);
+                eraseHas = false;
+            }
             return dirty;
         }
         float px = (e.x - offX) / scale;
@@ -1292,12 +1331,18 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (hist.size() > 300) {
                 hist.remove(0);
             }
-            redrawLocked();
             int pad = 30;
             dirty.set(Math.max(0, (int) (l * scale + offX) - pad),
                     Math.max(0, (int) (t * scale) - pad),
                     Math.min(getWidth(), (int) (rt * scale + offX) + pad),
                     Math.min(getHeight(), (int) (b * scale) + pad));
+            redrawRegionLocked(dirty);
+            if (eraseHas) {
+                eraseUnion.union(dirty);
+            } else {
+                eraseUnion.set(dirty);
+                eraseHas = true;
+            }
             main.post(strokeCommitted);
         }
         return dirty;

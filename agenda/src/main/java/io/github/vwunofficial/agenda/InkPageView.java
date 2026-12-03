@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Handler;
@@ -83,6 +84,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     private final ViwoodsInkController controller;
     private Bitmap bitmap;
+    /** Copia de la hoja al empezar un resaltado: cada tramo se repinta sobre ella sin solapes. */
+    private Bitmap hlBase;
+    private Canvas hlBaseCanvas;
+    private boolean hlLive;
+    private final Path hlPath = new Path();
+    private final Rect hlRect = new Rect();
     private Canvas bitmapCanvas;
     private float scale = 1f;
     private float offX = 0f;
@@ -658,6 +665,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             offX = Math.round((w - pageW * scale) / 2f);
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             bitmapCanvas = new Canvas(bitmap);
+            hlBase = null;
+            hlBaseCanvas = null;
             redrawLocked();
         }
         controller.refreshBitmap();
@@ -1320,6 +1329,16 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         current.add(e.x, e.y, pr(e));
         lastX = e.x;
         lastY = e.y;
+        hlLive = draw && penMode == 3 && bitmap != null;
+        if (hlLive) {
+            if (hlBase == null || hlBase.getWidth() != bitmap.getWidth()
+                    || hlBase.getHeight() != bitmap.getHeight()) {
+                hlBase = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(),
+                        Bitmap.Config.ARGB_8888);
+                hlBaseCanvas = new Canvas(hlBase);
+            }
+            hlBaseCanvas.drawBitmap(bitmap, 0f, 0f, null);
+        }
         if (draw) {
             setDirty(e.x, e.y, e.x, e.y);
         } else {
@@ -1331,7 +1350,25 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (current != null) {
             current.add(e.x, e.y, pr(e));
         }
-        if (draw) {
+        if (draw && hlLive) {
+            float hw = StrokeRenderer.highlightWidth(hlLevel) / 2f + 2f;
+            int l = Math.max(0, (int) Math.floor(Math.min(lastX, e.x) - hw));
+            int t = Math.max(0, (int) Math.floor(Math.min(lastY, e.y) - hw));
+            int r = Math.min(getWidth(), (int) Math.ceil(Math.max(lastX, e.x) + hw));
+            int b = Math.min(getHeight(), (int) Math.ceil(Math.max(lastY, e.y) + hw));
+            if (r > l && b > t) {
+                hlRect.set(l, t, r, b);
+                bitmapCanvas.save();
+                bitmapCanvas.clipRect(hlRect);
+                bitmapCanvas.drawBitmap(hlBase, hlRect, hlRect, null);
+                StrokeRenderer.highlightPolyline(hlPath, current.raw(), current.size(), 1f, 0f, 0f);
+                StrokeRenderer.drawHighlightPath(bitmapCanvas, hlPath, pr(e));
+                bitmapCanvas.restore();
+                dirty.set(l, t, r, b);
+            } else {
+                dirty.setEmpty();
+            }
+        } else if (draw) {
             StrokeRenderer.drawSegment(bitmapCanvas, penPaint, lastX, lastY, e.x, e.y, pr(e));
             setDirty(lastX, lastY, e.x, e.y);
         } else {
@@ -1343,6 +1380,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     private void finishStroke(boolean draw) {
         strokeActive = false;
+        hlLive = false;
         StrokeBuilder b = current;
         current = null;
         if (b == null) {

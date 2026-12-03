@@ -375,7 +375,56 @@ public final class MainActivity extends Activity
         updateRefreshButtons();
         updateSideButton();
         applyTool();
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams wlp = getWindow().getAttributes();
+            wlp.layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(wlp);
+        }
         setContentView(root);
+        final View decor = getWindow().getDecorView();
+        decor.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
+            @Override
+            public void onSystemUiVisibilityChange(int visibility) {
+                if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
+                    decor.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            hideSystemUi();
+                        }
+                    }, 300L);
+                }
+            }
+        });
+        hideSystemUi();
+    }
+
+    /** Pantalla completa: sin barra de estado ni de navegacion (vuelven a ocultarse solas). */
+    private void hideSystemUi() {
+        View decor = getWindow().getDecorView();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = decor.getWindowInsetsController();
+            if (c != null) {
+                c.setSystemBarsBehavior(
+                        android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                c.hide(android.view.WindowInsets.Type.systemBars());
+            }
+        }
+        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            hideSystemUi();
+        }
     }
 
     @Override
@@ -395,6 +444,7 @@ public final class MainActivity extends Activity
     @Override
     protected void onResume() {
         super.onResume();
+        hideSystemUi();
         resumed = true;
         show(current);
         scheduleClockTick();

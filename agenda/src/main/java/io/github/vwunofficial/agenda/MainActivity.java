@@ -383,20 +383,6 @@ public final class MainActivity extends Activity
             getWindow().setAttributes(wlp);
         }
         setContentView(root);
-        final View decor = getWindow().getDecorView();
-        decor.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
-            @Override
-            public void onSystemUiVisibilityChange(int visibility) {
-                if ((visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
-                    decor.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            hideSystemUi();
-                        }
-                    }, 300L);
-                }
-            }
-        });
         hideSystemUi();
     }
 

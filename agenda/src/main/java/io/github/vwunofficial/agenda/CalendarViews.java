@@ -720,29 +720,35 @@ final class Templates {
         dayHeader(d);
 
         labelBox(14f, 108f, 156f, 127f, "SCHEDULE OUTLOOK");
+        // Rejilla comun de la hoja: cada media hora, tambien para las lineas de la derecha
         for (int i = 0; i < 12; i++) {
-            float y0 = 145f + DAY_HOUR * i;
-            ln(14f, y0, 156f, y0, box);
-            hline(14f, 156f, y0 + DAY_HOUR / 2f);
-            text(String.format(ES, "%02d", 7 + i), 15f, y0 + 20f, 13f, false, Paint.Align.LEFT,
-                    Color.BLACK);
+            ln(14f, gridY(2 * i), 156f, gridY(2 * i), box);
+            hline(14f, 156f, gridY(2 * i + 1));
+            text(String.format(ES, "%02d", 7 + i), 15f, gridY(2 * i) + 20f, 13f, false,
+                    Paint.Align.LEFT, Color.BLACK);
         }
+
+        ln(14f, gridY(24), 156f, gridY(24), box);
 
         markNow(d, 145f);
 
         labelBox(172f, 108f, rxx, 127f, "OBJETIVOS DEL DIA");
         for (int k = 0; k < 7; k++) {
-            float y = 145f + DAY_HOUR / 2f * k;
-            text((k + 1) + ".", 173f, y + 14f, 11f, false, Paint.Align.LEFT, Color.BLACK);
-            hline(192f, rxx, y + 19f);
+            text((k + 1) + ".", 173f, gridY(k + 1) - 5f, 11f, false, Paint.Align.LEFT,
+                    Color.BLACK);
+            hline(192f, rxx, gridY(k + 1));
         }
-        float ny = 145f + DAY_HOUR / 2f * 7f;
+        float ny = gridY(8);
         labelBox(172f, ny, rxx, ny + 19f, "NOTAS RAPIDAS");
-        for (float y = ny + 37f; y <= 886f; y += DAY_HOUR / 2f) {
-            hline(172f, rxx, y);
+        for (int j = 10; gridY(j) <= 886f; j++) {
+            hline(172f, rxx, gridY(j));
         }
     }
 
+    /** Linea j de la rejilla de la hoja de dia (cada media hora desde las 07:00). */
+    private static float gridY(int j) {
+        return 145f + DAY_HOUR / 2f * j;
+    }
 
     // ------------------------------------------------------------------ estilos alternativos
 
@@ -786,14 +792,14 @@ final class Templates {
         float rxx = rx();
         labelBox(14f, 108f, rxx, 127f, "HORARIO");
         for (int i = 0; i < 12; i++) {
-            float y0 = 145f + DAY_HOUR * i;
+            float y0 = gridY(2 * i);
             ln(14f, y0, rxx, y0, box);
-            hline(56f, rxx, y0 + DAY_HOUR / 2f);
-            ln(52f, y0, 52f, y0 + DAY_HOUR, box);
+            hline(56f, rxx, gridY(2 * i + 1));
+            ln(52f, y0, 52f, gridY(2 * i + 2), box);
             text(String.format(ES, "%02d", 7 + i), 15f, y0 + 20f, 13f, false, Paint.Align.LEFT,
                     Color.BLACK);
         }
-        ln(14f, 145f + DAY_HOUR * 12, rxx, 145f + DAY_HOUR * 12, box);
+        ln(14f, gridY(24), rxx, gridY(24), box);
         markNow(ref.date, 145f);
     }
 
@@ -830,8 +836,8 @@ final class Templates {
     private void dayLibre(PageRef ref) {
         dayHeader(ref.date);
         float rxx = rx();
-        for (float y = 128f; y <= 886f; y += LINE) {
-            hline(14f, rxx, y);
+        for (int j = 0; gridY(j) <= 886f; j++) {
+            hline(14f, rxx, gridY(j));
         }
     }
 
@@ -877,16 +883,17 @@ final class Templates {
         dayHeader(ref.date);
         float rxx = rx();
         labelBox(14f, 108f, rxx, 127f, "PRIORIDADES");
+        // las lineas de las filas caen en la misma rejilla que la hoja Clasica
         for (int k = 0; k < 3; k++) {
-            checkRow(150f + 34f * k, checks, k, rxx);
+            checkRow(gridY(1 + k) - 12f, checks, k, rxx);
         }
-        labelBox(14f, 258f, rxx, 277f, "TAREAS DEL DIA");
+        labelBox(14f, gridY(4), rxx, gridY(4) + 19f, "TAREAS DEL DIA");
         for (int k = 0; k < 7; k++) {
-            checkRow(298f + 34f * k, checks, 3 + k, rxx);
+            checkRow(gridY(6 + k) - 12f, checks, 3 + k, rxx);
         }
-        labelBox(14f, 548f, rxx, 567f, "NOTAS");
-        for (float y = 586f; y <= 886f; y += LINE) {
-            hline(14f, rxx, y);
+        labelBox(14f, gridY(13), rxx, gridY(13) + 19f, "NOTAS");
+        for (int j = 15; gridY(j) <= 886f; j++) {
+            hline(14f, rxx, gridY(j));
         }
     }
 
@@ -926,8 +933,8 @@ final class Templates {
                 + MES[d.getMonthValue() - 1] + " " + d.getYear()).toUpperCase(ES)
                 + " - NOTAS " + ref.n);
         labelBox(14f, 108f, rx(), 126f, "NOTAS");
-        for (float y = 175f; y <= 886f; y += 31.13f) {
-            hline(14f, rx(), y);
+        for (int j = 1; gridY(j) <= 886f; j++) {
+            hline(14f, rx(), gridY(j));
         }
     }
 

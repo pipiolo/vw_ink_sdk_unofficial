@@ -135,6 +135,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private long lassoUpNs;
     private ViwoodsEinkMode areaRestore = ViwoodsEinkMode.FAST;
     private volatile String refreshDiag = "";
+    private volatile String pageDiag = "";
     private volatile String lassoDiag = "ning\u00fan lazo todav\u00eda";
     private Runnable showPendingRunnable = new Runnable() {
         @Override
@@ -471,7 +472,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             }
             fullRect.set(0, 0, getWidth(), getHeight());
             if (controller.isRunning() && !fullRect.isEmpty()) {
-                controller.renderNow(fullRect);
+                ViwoodsInkRenderResult r2 = controller.renderNow(fullRect);
+                pageDiag = pageDiag + " | final: " + (r2 == null ? "sin resultado" : r2.status
+                        + (r2.detail.isEmpty() ? "" : " (" + r2.detail + ")"));
+            } else {
+                pageDiag = pageDiag + " | final: tinta parada";
             }
             invalidate();
         }
@@ -480,7 +485,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private void pushFullRefresh() {
         fullRect.set(0, 0, getWidth(), getHeight());
         if (controller.isRunning() && !fullRect.isEmpty()) {
-            controller.renderNow(fullRect);
+            ViwoodsInkRenderResult r0 = controller.renderNow(fullRect);
+            pageDiag = "cambio de hoja: " + (r0 == null ? "sin resultado" : r0.status
+                    + (r0.detail.isEmpty() ? "" : " (" + r0.detail + ")"));
+        } else {
+            pageDiag = "cambio de hoja: tinta parada = " + !controller.isRunning();
         }
         invalidate();
         // Segundo pintado dentro de una sesion de tinta (como al escribir), con margen para
@@ -768,7 +777,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     String penDiagnostics() {
-        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n" + refreshDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
+        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n" + refreshDiag + "\n" + pageDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
     }
 
     /** Boton del lapiz segun los eventos normales de Android (toque o lapiz en el aire). */

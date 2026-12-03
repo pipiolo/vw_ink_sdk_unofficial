@@ -207,19 +207,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 return;
             }
             controller.startWithResult();
-            // Al arrancar (o volver de un dialogo) el repintado de la hoja se hizo con la tinta
-            // aun parada: se repite ya con ella activa, con la misma secuencia del cambio de hoja.
-            removeCallbacks(afterStartRunnable);
-            postDelayed(afterStartRunnable, 300L);
-        }
-    };
-
-    private final Runnable afterStartRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (controller.isRunning() && ref != null && getWidth() > 0) {
-                pushFullRefresh();
-            }
         }
     };
 

@@ -942,11 +942,12 @@ final class Templates {
             ln(40f, top + 12f, rx(), top + 12f, thin);
             Task t = tasks != null && k < tasks.length ? tasks[k] : null;
             if (t != null) {
-                drawTask(t, 40f, top + 12f, rx() - 44f);
+                drawTask(t, 40f, top + 12f, rx() - 44f - DATE_W);
+                taskDate(t, top + 10f);
                 taskSpot(2f, top - 12f, 46f, top + 20f, t.id);
                 PageRef origin = PageRef.fromKey(t.originKey);
                 if (origin != null) {
-                    link(48f, top - 10f, rx(), top + 14f, origin);
+                    link(48f, top - 10f, rx() - DATE_W, top + 14f, origin);
                 }
             } else {
                 if ((checks & (1L << k)) != 0L) {
@@ -977,16 +978,31 @@ final class Templates {
             c.drawLine(22f, top + 8.5f, 29.5f, top - 3.5f, chev);
             chev.setStrokeWidth(w0);
             ln(40f, top + 12f, rx(), top + 12f, thin);
-            drawTask(t, 40f, top + 12f, rx() - 44f);
+            drawTask(t, 40f, top + 12f, rx() - 44f - DATE_W);
+            taskDate(t, top + 10f);
             taskSpot(2f, top - 12f, 46f, top + 20f, t.id);
             PageRef origin = PageRef.fromKey(t.originKey);
             if (origin != null) {
-                link(48f, top - 10f, rx(), top + 14f, origin);
+                link(48f, top - 10f, rx() - DATE_W, top + 14f, origin);
             }
         }
         if (!any) {
             text("No hay tareas completadas", 40f, 106f + 12f, 14f, false, Paint.Align.LEFT, GRAY);
         }
+    }
+
+    private static final float DATE_W = 56f;
+
+    /** Fecha de creacion de la tarea, a la derecha de la fila (dd/MM/yy). */
+    private void taskDate(Task t, float baseline) {
+        if (t.created <= 0L) {
+            return;
+        }
+        java.time.LocalDate d = java.time.Instant.ofEpochMilli(t.created)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        String str = String.format(java.util.Locale.ROOT, "%02d/%02d/%02d",
+                d.getDayOfMonth(), d.getMonthValue(), d.getYear() % 100);
+        text(str, rx() - 2f, baseline, 11f, false, Paint.Align.RIGHT, GRAY);
     }
 
     /** Dibuja la escritura de una tarea en una fila: apoyada en la linea y reducida si no cabe. */

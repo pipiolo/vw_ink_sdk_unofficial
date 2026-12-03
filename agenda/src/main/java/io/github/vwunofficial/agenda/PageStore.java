@@ -2,6 +2,7 @@ package io.github.vwunofficial.agenda;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 
@@ -52,6 +53,14 @@ final class StrokeBuilder {
         maxX = Math.max(maxX, x);
         minY = Math.min(minY, y);
         maxY = Math.max(maxY, y);
+    }
+
+    float[] raw() {
+        return buf;
+    }
+
+    int size() {
+        return n;
     }
 
     float firstX() {
@@ -140,6 +149,34 @@ final class StrokeRenderer {
         return hlPaint;
     }
 
+    static float highlightWidth(int level) {
+        return HL_WIDTH[Math.max(0, Math.min(4, level))];
+    }
+
+    /** Polilinea de un trazo (puntos x,y,presion): x * scale + offX, y * scale + offY. */
+    static void highlightPolyline(Path p, float[] a, int n, float scale, float offX, float offY) {
+        p.reset();
+        for (int i = 0; i < n; i++) {
+            float x = a[i * 3] * scale + offX;
+            float y = a[i * 3 + 1] * scale + offY;
+            if (i == 0) {
+                p.moveTo(x, y);
+            } else {
+                p.lineTo(x, y);
+            }
+        }
+    }
+
+    /** Un resaltado se dibuja de una sola vez: asi el multiplicado no oscurece los solapes. */
+    static void drawHighlightPath(Canvas c, Path p, float pressure) {
+        Paint hp = highlightPaint();
+        int lv = Math.max(0, Math.min(4, Math.round(-pressure) - 1));
+        hp.setStrokeWidth(HL_WIDTH[lv]);
+        c.drawPath(p, hp);
+    }
+
+    private static final Path hlTmp = new Path();
+
     static float widthFor(float pressure) {
         int lv = (int) (pressure / 10f);
         lv = Math.max(0, Math.min(4, lv));
@@ -167,6 +204,15 @@ final class StrokeRenderer {
             return;
         }
         float[] a = s.pts;
+        if (a[2] < 0f) {
+            if (s.count > 1) {
+                synchronized (hlTmp) {
+                    highlightPolyline(hlTmp, a, s.count, scale, offX, offY);
+                    drawHighlightPath(c, hlTmp, a[2]);
+                }
+            }
+            return;
+        }
         if (s.count == 1) {
             float x = a[0] * scale + offX;
             float y = a[1] * scale + offY;

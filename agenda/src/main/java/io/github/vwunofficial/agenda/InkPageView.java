@@ -65,6 +65,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private final PageStore store;
     private final TaskStore taskStore;
     private final Templates templates = new Templates();
+
+    /** Cambia el estilo de las hojas de dia y semana y repinta (la escritura no se toca). */
+    void setTemplateStyle(int style) {
+        templates.setStyle(style);
+        if (ref != null) {
+            reload();
+        }
+    }
     private final float tapSlop;
     private final float swipeMin;
     private final Paint bitmapPaint = new Paint(Paint.DITHER_FLAG);
@@ -298,6 +306,26 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         navCtx = ctx;
         lastTodo = lastTodoPage;
         reload();
+    }
+
+    private volatile long lastActivityMs;
+
+    /**
+     * Repinta la hoja (para actualizar las marcas de "hoy" y "ahora") solo si nadie esta
+     * escribiendo ni tocando; devuelve false si no se pudo porque hay actividad reciente.
+     */
+    boolean redrawIfIdle() {
+        if (bitmapCanvas == null || ref == null) {
+            return true;
+        }
+        if (System.currentTimeMillis() - lastActivityMs < 20000L) {
+            return false;
+        }
+        synchronized (lock) {
+            redrawLocked();
+        }
+        pushFullRefresh();
+        return true;
     }
 
     void flushSave() {
@@ -1043,6 +1071,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        lastActivityMs = System.currentTimeMillis();
         // Solo el dedo: el lapiz llega por el canal de tinta y se trata alli.
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             noteButtons(e);
@@ -1160,6 +1189,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     @Override
     public Rect onInkEvent(ViwoodsInkEvent event) {
+        lastActivityMs = System.currentTimeMillis();
         synchronized (lock) {
             if (bitmapCanvas == null) {
                 return null;

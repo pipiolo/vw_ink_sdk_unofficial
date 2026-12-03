@@ -37,8 +37,8 @@ public final class MainActivity extends Activity
     private IconButton clearButton;
     private LinearLayout menuBar;
     private LinearLayout settingsRow;
-    private Button autoButton;
-    private Button modeButton;
+    private IconButton autoButton;
+    private IconButton modeButton;
     private IconButton lassoButton;
     private IconButton penButton;
     private IconButton hlButton;
@@ -53,8 +53,8 @@ public final class MainActivity extends Activity
     private int penLevel;
     private int hlLevel;
     private boolean eraserOn = true;
-    private Button eraserButton;
-    private Button skipButton;
+    private IconButton eraserButton;
+    private IconButton skipButton;
     private boolean skipEmpty;
     private IconButton taskButton;
     private IconButton okButton;
@@ -68,7 +68,7 @@ public final class MainActivity extends Activity
     private SharedPreferences prefs;
     private int autoEvery;
     private int sideAction = 1;
-    private Button sideButton;
+    private IconButton sideButton;
     private ViwoodsEinkMode restoreMode = ViwoodsEinkMode.FAST;
     private int pageChanges;
     private PageRef shown;
@@ -275,7 +275,7 @@ public final class MainActivity extends Activity
         settingsRow.setBackground(panel());
         settingsRow.setGravity(Gravity.CENTER_VERTICAL);
         settingsRow.setPadding(8, 6, 8, 6);
-        autoButton = button("", new View.OnClickListener() {
+        autoButton = icon(IconButton.S_AUTO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 int i = 0;
@@ -290,8 +290,8 @@ public final class MainActivity extends Activity
                 updateRefreshButtons();
             }
         });
-        settingsRow.addView(autoButton, weight(1f));
-        modeButton = button("", new View.OnClickListener() {
+        settingsRow.addView(autoButton, cellParams());
+        modeButton = icon(IconButton.S_MODE, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 restoreMode = restoreMode == ViwoodsEinkMode.FAST
@@ -301,8 +301,8 @@ public final class MainActivity extends Activity
                 updateRefreshButtons();
             }
         });
-        settingsRow.addView(modeButton, weight(1f));
-        sideButton = button("", new View.OnClickListener() {
+        settingsRow.addView(modeButton, cellParams());
+        sideButton = icon(IconButton.S_SIDE, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 sideAction = sideAction == 0 ? 1 : sideAction == 1 ? 3 : 0;
@@ -331,32 +331,31 @@ public final class MainActivity extends Activity
                 return true;
             }
         });
-        settingsRow.addView(sideButton, weight(1f));
-        eraserButton = button("", new View.OnClickListener() {
+        settingsRow.addView(sideButton, cellParams());
+        eraserButton = icon(IconButton.S_ERASER, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 eraserOn = !eraserOn;
                 applyTool();
             }
         });
-        settingsRow.addView(eraserButton, weight(1f));
-        skipButton = button("", new View.OnClickListener() {
+        settingsRow.addView(eraserButton, cellParams());
+        skipButton = icon(IconButton.S_SKIP, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 skipEmpty = !skipEmpty;
                 applyTool();
             }
         });
-        settingsRow.addView(skipButton, weight(1f));
-        settingsRow.addView(button("Plantillas", new View.OnClickListener() {
+        settingsRow.addView(skipButton, cellParams());
+        IconButton templButton = icon(IconButton.S_TEMPL, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showTemplateDialog();
             }
-        }), weight(1f));
-        for (int i = 0; i < settingsRow.getChildCount(); i++) {
-            ((Button) settingsRow.getChildAt(i)).setTextSize(12f);
-        }
+        });
+        templButton.setCaption("Plantillas");
+        settingsRow.addView(templButton, cellParams());
         settingsRow.setVisibility(View.GONE);
         FrameLayout.LayoutParams setLp = new FrameLayout.LayoutParams(
                 (int) (660 * d), FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -637,8 +636,10 @@ public final class MainActivity extends Activity
         inkView.setTool(toolMode, penLevel, hlLevel, eraserOn);
         prefs.edit().putBoolean("skipEmpty", skipEmpty).apply();
         inkView.setSkipEmpty(skipEmpty);
-        skipButton.setText(skipEmpty ? "Solo escritas: s\u00ed" : "Solo escritas: no");
-        eraserButton.setText(eraserOn ? "Borrador: s\u00ed" : "Borrador: no");
+        skipButton.setCaption("Solo escritas");
+        skipButton.setActive(skipEmpty);
+        eraserButton.setCaption("Borrador");
+        eraserButton.setActive(eraserOn);
         penButton.setLevel(indexOf(PEN_ORDER, penLevel));
         hlButton.setLevel(indexOf(HL_ORDER, hlLevel));
         updateLassoButton();
@@ -677,7 +678,7 @@ public final class MainActivity extends Activity
     }
 
     private void updateSideButton() {
-        sideButton.setText(sideAction == 0 ? "Lateral: nada"
+        sideButton.setCaption(sideAction == 0 ? "Lateral: nada"
                 : sideAction == 1 ? "Lateral: lazo" : "Lateral: resaltar");
     }
 
@@ -691,8 +692,8 @@ public final class MainActivity extends Activity
     }
 
     private void updateRefreshButtons() {
-        autoButton.setText(autoEvery == 0 ? "Auto: no" : "Auto: cada " + autoEvery);
-        modeButton.setText("Vuelta: " + restoreMode.name());
+        autoButton.setCaption(autoEvery == 0 ? "Auto: no" : "Auto: cada " + autoEvery);
+        modeButton.setCaption("Vuelta: " + restoreMode.name());
     }
 
     private void confirmClear() {
@@ -834,6 +835,13 @@ public final class MainActivity extends Activity
         GradientDrawable g = new GradientDrawable();
         g.setColor(Color.WHITE);
         return g;
+    }
+
+    private LinearLayout.LayoutParams cellParams() {
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, (int) (58 * d), 1f);
+        p.setMargins(3, 0, 3, 0);
+        return p;
     }
 
     private static LinearLayout.LayoutParams weight(float w) {

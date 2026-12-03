@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -11,11 +13,14 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
 
 import io.github.vwunofficial.ink.ViwoodsEinkMode;
@@ -38,6 +43,7 @@ public final class MainActivity extends Activity
     private IconButton penButton;
     private IconButton hlButton;
     private int barPx;
+    private int templateStyle;
     private LinearLayout levelBar;
     private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
     private int cellPx;
@@ -101,6 +107,8 @@ public final class MainActivity extends Activity
 
         inkView = new InkPageView(this, store, taskStore);
         inkView.setListener(this);
+        templateStyle = prefs.getInt("templateStyle", 0);
+        inkView.setTemplateStyle(templateStyle);
         inkView.setSideAction(sideAction);
         inkView.setRestoreMode(restoreMode);
         inkView.setLeftInset(0);
@@ -340,12 +348,18 @@ public final class MainActivity extends Activity
             }
         });
         settingsRow.addView(skipButton, weight(1f));
+        settingsRow.addView(button("Plantillas", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showTemplateDialog();
+            }
+        }), weight(1f));
         for (int i = 0; i < settingsRow.getChildCount(); i++) {
             ((Button) settingsRow.getChildAt(i)).setTextSize(12f);
         }
         settingsRow.setVisibility(View.GONE);
         FrameLayout.LayoutParams setLp = new FrameLayout.LayoutParams(
-                (int) (560 * d), FrameLayout.LayoutParams.WRAP_CONTENT,
+                (int) (660 * d), FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.START);
         setLp.leftMargin = 0;
         setLp.topMargin = cell;
@@ -384,11 +398,37 @@ public final class MainActivity extends Activity
         super.onResume();
         resumed = true;
         show(current);
+        scheduleClockTick();
+    }
+
+    /** Cada media hora en punto (:00 y :30) se actualizan las marcas de "hoy" y "ahora". */
+    private final Runnable clockTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed) {
+                return;
+            }
+            boolean needed = current.kind == PageRef.Kind.DAY || current.kind == PageRef.Kind.WEEK;
+            if (needed && !inkView.redrawIfIdle()) {
+                menuBar.postDelayed(this, 60000L);  // hay actividad: se reintenta en un minuto
+                return;
+            }
+            scheduleClockTick();
+        }
+    };
+
+    private void scheduleClockTick() {
+        menuBar.removeCallbacks(clockTick);
+        long now = System.currentTimeMillis();
+        long half = 30L * 60L * 1000L;
+        long next = (now / half + 1L) * half;  // proxima media hora en punto
+        menuBar.postDelayed(clockTick, next - now + 2000L);
     }
 
     @Override
     protected void onPause() {
         resumed = false;
+        menuBar.removeCallbacks(clockTick);
         inkView.flushSave();
         inkView.stopInk();
         super.onPause();
@@ -678,6 +718,73 @@ public final class MainActivity extends Activity
     }
 
     // ------------------------------------------------------------------ utilidades de UI
+
+    /** Pantalla para elegir el estilo de las hojas de dia y semana, con vista previa de cada uno. */
+    private void showTemplateDialog() {
+        final float d = getResources().getDisplayMetrics().density;
+        int sw = inkView.getWidth() > 0 ? inkView.getWidth() : 1404;
+        int sh = inkView.getHeight() > 0 ? inkView.getHeight() : 1796;
+        final int tw = (int) (140 * d);
+        final int th = Math.round(tw * (float) sh / sw);
+        LocalDate today = LocalDate.now();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
+        final AlertDialog[] dlg = new AlertDialog[1];
+        for (int i = 0; i < Templates.STYLE_NAMES.length; i++) {
+            final int st = i;
+            Templates t = new Templates();
+            t.setStyle(st);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding((int) (10 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.WHITE);
+            bg.setStroke((int) ((st == templateStyle ? 4 : 1) * d), Color.BLACK);
+            row.setBackground(bg);
+            TextView name = new TextView(this);
+            name.setText((st == templateStyle ? "\u2713 " : "") + Templates.STYLE_NAMES[st]);
+            name.setTextColor(Color.BLACK);
+            name.setTextSize(16f);
+            row.addView(name, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            PageRef[] refs = {PageRef.day(today), PageRef.week(today)};
+            for (PageRef r : refs) {
+                Bitmap bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
+                t.draw(new Canvas(bmp), tw, th, r, today, 1, new HashSet<LocalDate>(), 0L, null);
+                ImageView iv = new ImageView(this);
+                iv.setImageBitmap(bmp);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tw, th);
+                lp.leftMargin = (int) (8 * d);
+                row.addView(iv, lp);
+            }
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    templateStyle = st;
+                    prefs.edit().putInt("templateStyle", st).apply();
+                    if (dlg[0] != null) {
+                        dlg[0].dismiss();
+                    }
+                    inkView.setTemplateStyle(st);
+                    settingsRow.setVisibility(View.GONE);
+                }
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = (int) (8 * d);
+            list.addView(row, rlp);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list);
+        dlg[0] = new AlertDialog.Builder(this)
+                .setTitle("Plantillas de d\u00eda y semana")
+                .setView(sv)
+                .setNegativeButton("Cerrar", null)
+                .create();
+        dlg[0].show();
+    }
 
     private Button button(String label, View.OnClickListener l) {
         Button b = new Button(this);

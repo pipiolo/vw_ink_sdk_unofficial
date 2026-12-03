@@ -135,7 +135,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private long lassoUpNs;
     private ViwoodsEinkMode areaRestore = ViwoodsEinkMode.FAST;
     private volatile String refreshDiag = "";
-    private volatile String pageDiag = "";
     private volatile String lassoDiag = "ning\u00fan lazo todav\u00eda";
     private Runnable showPendingRunnable = new Runnable() {
         @Override
@@ -451,77 +450,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         notifyState();
     }
 
-    private int settleTries;
-
-    private final Runnable settleRunnable = new Runnable() {
-        @Override
-        public void run() {
-            // Si el lapiz o un dedo estan en uso, no se abre una sesion de tinta aparte: podria
-            // cruzarse con la escritura o el lazo y dejar la tinta descolocada. Se reintenta.
-            if (System.currentTimeMillis() - lastActivityMs < 1500L) {
-                if (settleTries++ < 4) {
-                    postDelayed(this, 800L);
-                } else {
-                    pageDiag = pageDiag + " | ajuste omitido (en uso)";
-                }
-                return;
-            }
-            fullRect.set(0, 0, getWidth(), getHeight());
-            if (controller.isRunning() && areaRestore != ViwoodsEinkMode.GL16) {
-                // El sistema da el repintado por bueno aunque el panel a veces no lo muestra:
-                // se hace en GL16 (refresco mas fuerte, sin el parpadeo del GC) y se vuelve
-                // despues al modo de escritura.
-                removeCallbacks(restoreRunnable);
-                pendingRestore = areaRestore;
-                controller.setDisplayMode(ViwoodsEinkMode.GL16);
-                postDelayed(restoreRunnable, RESTORE_DELAY_MS);
-            }
-            if (controller.isRunning() && !fullRect.isEmpty()) {
-                ViwoodsInkRenderResult r1 = controller.renderNow(fullRect);
-                pageDiag = pageDiag + " | ajuste GL16: " + (r1 == null ? "sin resultado" : r1.status);
-            }
-            // Pasada final normal: deja en pantalla siempre la hoja actual.
-            removeCallbacks(finalRunnable);
-            postDelayed(finalRunnable, 250L);
-        }
-    };
-
-    private final Runnable finalRunnable = new Runnable() {
-        @Override
-        public void run() {
-            synchronized (lock) {
-                if (strokeActive || lassoActive) {
-                    return;
-                }
-            }
-            fullRect.set(0, 0, getWidth(), getHeight());
-            if (controller.isRunning() && !fullRect.isEmpty()) {
-                ViwoodsInkRenderResult r2 = controller.renderNow(fullRect);
-                pageDiag = pageDiag + " | final: " + (r2 == null ? "sin resultado" : r2.status
-                        + (r2.detail.isEmpty() ? "" : " (" + r2.detail + ")"));
-            } else {
-                pageDiag = pageDiag + " | final: tinta parada";
-            }
-            invalidate();
-        }
-    };
-
     private void pushFullRefresh() {
         fullRect.set(0, 0, getWidth(), getHeight());
         if (controller.isRunning() && !fullRect.isEmpty()) {
-            ViwoodsInkRenderResult r0 = controller.renderNow(fullRect);
-            pageDiag = "cambio de hoja: " + (r0 == null ? "sin resultado" : r0.status
-                    + (r0.detail.isEmpty() ? "" : " (" + r0.detail + ")"));
-        } else {
-            pageDiag = "cambio de hoja: tinta parada = " + !controller.isRunning();
+            controller.renderNow(fullRect);
         }
         invalidate();
-        // Segundo pintado dentro de una sesion de tinta (como al escribir), con margen para
-        // que termine el primero, y una pasada final normal.
-        settleTries = 0;
-        removeCallbacks(settleRunnable);
-        removeCallbacks(finalRunnable);
-        postDelayed(settleRunnable, 500L);
     }
 
     private void notifyState() {
@@ -802,7 +736,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     String penDiagnostics() {
-        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n" + refreshDiag + "\n" + pageDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
+        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n" + refreshDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
     }
 
     /** Boton del lapiz segun los eventos normales de Android (toque o lapiz en el aire). */
@@ -1395,11 +1329,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         current.add(e.x, e.y, pr(e));
         lastX = e.x;
         lastY = e.y;
-        if (pendingRestore != null) {
-            // Se empieza a escribir mientras sigue el modo de refresco temporal (GL16/GC):
-            // se vuelve ya al modo de escritura para que el trazo salga completo.
-            main.postAtFrontOfQueue(restoreRunnable);
-        }
         hlLive = draw && penMode == 3 && bitmap != null;
         if (hlLive) {
             if (hlBase == null || hlBase.getWidth() != bitmap.getWidth()

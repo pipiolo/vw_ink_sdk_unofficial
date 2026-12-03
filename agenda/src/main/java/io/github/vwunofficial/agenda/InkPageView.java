@@ -450,12 +450,24 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         notifyState();
     }
 
+    private final Runnable settleRunnable = new Runnable() {
+        @Override
+        public void run() {
+            fullRect.set(0, 0, getWidth(), getHeight());
+            renderInSession(new Rect(fullRect), "ajuste");
+        }
+    };
+
     private void pushFullRefresh() {
         fullRect.set(0, 0, getWidth(), getHeight());
         if (controller.isRunning() && !fullRect.isEmpty()) {
             controller.renderNow(fullRect);
         }
         invalidate();
+        // Igual que despues de escribir: un segundo pintado dentro de una sesion de tinta,
+        // que es lo que deja la hoja nitida sin tener que escribir antes.
+        removeCallbacks(settleRunnable);
+        postDelayed(settleRunnable, 250L);
     }
 
     private void notifyState() {

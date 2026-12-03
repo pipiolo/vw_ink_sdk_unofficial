@@ -353,14 +353,53 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Deshace la ultima accion (escribir o borrar). Sin historial, quita el ultimo trazo. */
     @SuppressWarnings("unchecked")
+    /** La escritura de una tarea (la que tiene estrella o casilla) no se puede borrar. */
+    private static boolean isProtected(Stroke s, List<Task> tasks) {
+        if (tasks.isEmpty() || s.count == 0) {
+            return false;
+        }
+        float minX = Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        for (int i = 0; i < s.count; i++) {
+            minX = Math.min(minX, s.pts[i * 3]);
+            maxX = Math.max(maxX, s.pts[i * 3]);
+            minY = Math.min(minY, s.pts[i * 3 + 1]);
+            maxY = Math.max(maxY, s.pts[i * 3 + 1]);
+        }
+        for (Task t : tasks) {
+            if (minX >= t.ox - 2f && maxX <= t.ox + t.w + 2f
+                    && minY >= t.oy - 2f && maxY <= t.oy + t.h + 2f) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<Task> protectedTasks() {
+        if (ref == null || !ref.inkable()) {
+            return Collections.emptyList();
+        }
+        return taskStore.forOrigin(ref.key());
+    }
+
     private void undoOneLocked() {
+        List<Task> pt = protectedTasks();
         if (hist.isEmpty()) {
-            strokes.remove(strokes.size() - 1);
+            for (int i = strokes.size() - 1; i >= 0; i--) {
+                if (!isProtected(strokes.get(i), pt)) {
+                    strokes.remove(i);
+                    return;
+                }
+            }
             return;
         }
         Object[] h = hist.remove(hist.size() - 1);
         if (h.length == 1) {
-            strokes.remove((Stroke) h[0]);
+            if (!isProtected((Stroke) h[0], pt)) {
+                strokes.remove((Stroke) h[0]);
+            }
         } else {
             ArrayList<Stroke> rs = (ArrayList<Stroke>) h[0];
             ArrayList<Integer> ri = (ArrayList<Integer>) h[1];
@@ -397,15 +436,29 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Borra la tinta y las casillas de la hoja. */
     void clearPage() {
+        boolean keep;
         synchronized (lock) {
-            strokes.clear();
+            List<Task> pt = protectedTasks();
+            for (int i = strokes.size() - 1; i >= 0; i--) {
+                if (!isProtected(strokes.get(i), pt)) {
+                    strokes.remove(i);
+                }
+            }
             hist.clear();
             checks = 0L;
             current = null;
             strokeActive = false;
             redrawLocked();
+            keep = !strokes.isEmpty();
         }
-        dropEmptyPage();
+        if (keep) {
+            // quedan las tareas escritas en la hoja: no se borran
+            scheduleSave();
+            pushFullRefresh();
+            notifyState();
+        } else {
+            dropEmptyPage();
+        }
     }
 
     /** La hoja se ha quedado sin contenido: se borra del almacen y se muestra lo que haya. */
@@ -1304,6 +1357,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         float py = e.y / scale;
         float r = 16f / scale;
         int removed = 0;
+        List<Task> pt = protectedTasks();
         ArrayList<Stroke> remStrokes = new ArrayList<>();
         ArrayList<Integer> remIdx = new ArrayList<>();
         float l = Float.MAX_VALUE;
@@ -1312,7 +1366,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         float b = -Float.MAX_VALUE;
         for (int k = strokes.size() - 1; k >= 0; k--) {
             Stroke s = strokes.get(k);
-            if (!touchesPoint(s, px, py, r)) {
+            if (!touchesPoint(s, px, py, r) || isProtected(s, pt)) {
                 continue;
             }
             for (int i = 0; i < s.count; i++) {

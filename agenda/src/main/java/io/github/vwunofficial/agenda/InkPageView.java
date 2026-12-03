@@ -455,6 +455,25 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         public void run() {
             fullRect.set(0, 0, getWidth(), getHeight());
             renderInSession(new Rect(fullRect), "ajuste");
+            // Pasada final normal: deja en pantalla siempre la hoja actual.
+            removeCallbacks(finalRunnable);
+            postDelayed(finalRunnable, 250L);
+        }
+    };
+
+    private final Runnable finalRunnable = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (lock) {
+                if (strokeActive || lassoActive) {
+                    return;
+                }
+            }
+            fullRect.set(0, 0, getWidth(), getHeight());
+            if (controller.isRunning() && !fullRect.isEmpty()) {
+                controller.renderNow(fullRect);
+            }
+            invalidate();
         }
     };
 
@@ -464,10 +483,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             controller.renderNow(fullRect);
         }
         invalidate();
-        // Igual que despues de escribir: un segundo pintado dentro de una sesion de tinta,
-        // que es lo que deja la hoja nitida sin tener que escribir antes.
+        // Segundo pintado dentro de una sesion de tinta (como al escribir), con margen para
+        // que termine el primero, y una pasada final normal.
         removeCallbacks(settleRunnable);
-        postDelayed(settleRunnable, 250L);
+        removeCallbacks(finalRunnable);
+        postDelayed(settleRunnable, 500L);
     }
 
     private void notifyState() {

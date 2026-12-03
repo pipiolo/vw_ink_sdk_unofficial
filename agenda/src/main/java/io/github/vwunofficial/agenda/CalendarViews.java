@@ -8,6 +8,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
@@ -270,6 +271,14 @@ final class Templates {
      * @param checks   casillas marcadas del To Do (un bit por casilla)
      * @param tasks    tareas que caen en cada fila de esta hoja del To Do (null = ninguna)
      */
+    /** Estilos de las hojas de dia y semana (ano, mes y To Do no cambian). */
+    static final String[] STYLE_NAMES = {"Cl\u00e1sica", "Horario", "L\u00edneas libres", "Prioridades"};
+    private int style;
+
+    void setStyle(int st) {
+        style = st >= 0 && st < STYLE_NAMES.length ? st : 0;
+    }
+
     List<Hotspot> draw(Canvas canvas, int w, int h, PageRef ref, LocalDate ctx, int lastTodo,
                        Set<LocalDate> inkDays, long checks, Task[] tasks) {
         c = canvas;
@@ -292,10 +301,36 @@ final class Templates {
                 month(ref, inkDays);
                 break;
             case WEEK:
-                week(ref);
+                switch (style) {
+                    case 1:
+                        weekHorario(ref);
+                        break;
+                    case 2:
+                        weekLibre(ref);
+                        break;
+                    case 3:
+                        weekPrioridades(ref, checks);
+                        break;
+                    default:
+                        week(ref);
+                        break;
+                }
                 break;
             case DAY:
-                day(ref);
+                switch (style) {
+                    case 1:
+                        dayHorario(ref);
+                        break;
+                    case 2:
+                        dayLibre(ref);
+                        break;
+                    case 3:
+                        dayPrioridades(ref, checks);
+                        break;
+                    default:
+                        day(ref);
+                        break;
+                }
                 break;
             case NOTES:
                 notes(ref);
@@ -602,13 +637,18 @@ final class Templates {
 
     // ------------------------------------------------------------------ semana
 
-    private void week(PageRef ref) {
+    private void weekHeader(PageRef ref) {
         LocalDate mon = ref.date;
         LocalDate sun = mon.plusDays(6);
         title("S" + isoWeek(mon) + " - " + mon.getDayOfMonth() + " "
                 + MES3[mon.getMonthValue() - 1] + " - " + sun.getDayOfMonth() + " "
                 + MES3[sun.getMonthValue() - 1] + " " + mon.get(IsoFields.WEEK_BASED_YEAR));
         arrows(ref);
+    }
+
+    private void week(PageRef ref) {
+        LocalDate mon = ref.date;
+        weekHeader(ref);
         float rxx = rx();
         float mid = (14f + rxx) / 2f;
         labelBox(14f, 108f, rxx, 126f, "OBJETIVOS SEMANALES");
@@ -634,8 +674,12 @@ final class Templates {
                 ln(x0, top, x0, bottom, box);
             }
             LocalDate day = mon.plusDays(k);
-            text(DIA[k] + " " + day.getDayOfMonth(), x0 + colW / 2f, top + 24f, 13f, false,
-                    Paint.Align.CENTER, Color.BLACK);
+            boolean now = isToday(day);
+            if (now) {
+                rc(x0, top, x0 + colW, top + 38f, fillP);
+            }
+            text(DIA[k] + " " + day.getDayOfMonth(), x0 + colW / 2f, top + 24f, 13f, now,
+                    Paint.Align.CENTER, now ? Color.WHITE : Color.BLACK);
             link(x0, top, x0 + colW, top + 38f, PageRef.day(day));
             for (int r = 0; r < nLines; r++) {
                 hline(x0 + 8f, x0 + colW - 8f, line0 + gap * r);
@@ -656,9 +700,7 @@ final class Templates {
 
     // ------------------------------------------------------------------ dia
 
-    private void day(PageRef ref) {
-        LocalDate d = ref.date;
-        float rxx = rx();
+    private void dayHeader(LocalDate d) {
         chevron(19f, HS + 31f, -1);
         chevron(186f, HS + 31f, 1);
         link(4f, HS + 8f, 44f, HS + 54f, PageRef.day(d.minusDays(1)));
@@ -670,6 +712,12 @@ final class Templates {
                 Color.BLACK);
         text(MES[d.getMonthValue() - 1] + " " + d.getYear(), 90f, HS + 42f, 10f, false,
                 Paint.Align.LEFT, Color.BLACK);
+    }
+
+    private void day(PageRef ref) {
+        LocalDate d = ref.date;
+        float rxx = rx();
+        dayHeader(d);
 
         labelBox(14f, 108f, 156f, 127f, "SCHEDULE OUTLOOK");
         for (int i = 0; i < 12; i++) {
@@ -679,6 +727,8 @@ final class Templates {
             text(String.format(ES, "%02d", 7 + i), 15f, y0 + 20f, 13f, false, Paint.Align.LEFT,
                     Color.BLACK);
         }
+
+        markNow(d, 145f);
 
         labelBox(172f, 108f, rxx, 127f, "OBJETIVOS DEL DIA");
         for (int k = 0; k < 7; k++) {
@@ -691,6 +741,181 @@ final class Templates {
         for (float y = ny + 37f; y <= 886f; y += DAY_HOUR / 2f) {
             hline(172f, rxx, y);
         }
+    }
+
+
+    // ------------------------------------------------------------------ estilos alternativos
+
+    private static final float LINE = 30.855f;
+
+    private static boolean isToday(LocalDate d) {
+        return d.equals(LocalDate.now());
+    }
+
+    /** Marca de la franja de media hora actual (07:00 a 19:00) en la agenda de un dia de hoy. */
+    private void markNow(LocalDate d, float y0) {
+        if (!isToday(d)) {
+            return;
+        }
+        LocalTime now = LocalTime.now();
+        int slot = (now.getHour() * 60 + now.getMinute() - 7 * 60) / 30;
+        if (slot < 0 || slot >= 24) {
+            return;
+        }
+        float ys = y0 + DAY_HOUR / 2f * slot;
+        rc(4f, ys + 1f, 12f, ys + DAY_HOUR / 2f - 1f, fillP);
+    }
+
+    /** Casilla de 18 x 18 apoyada en la linea de una fila; marcada si el bit esta activo. */
+    private void checkRow(float top, long checks, int bit, float x1) {
+        rc(14f, top - 6f, 32f, top + 12f, box);
+        if ((checks & (1L << bit)) != 0L) {
+            float w0 = chev.getStrokeWidth();
+            chev.setStrokeWidth(2.8f);
+            c.drawLine(17.5f, top + 3.5f, 22f, top + 8.5f, chev);
+            c.drawLine(22f, top + 8.5f, 29.5f, top - 3.5f, chev);
+            chev.setStrokeWidth(w0);
+        }
+        toggleSpot(2f, top - 12f, 46f, top + 20f, bit);
+        hline(40f, x1, top + 12f);
+    }
+
+    /** Horario: las horas de 07 a 18 a todo el ancho, dos lineas por hora. */
+    private void dayHorario(PageRef ref) {
+        dayHeader(ref.date);
+        float rxx = rx();
+        labelBox(14f, 108f, rxx, 127f, "HORARIO");
+        for (int i = 0; i < 12; i++) {
+            float y0 = 145f + DAY_HOUR * i;
+            ln(14f, y0, rxx, y0, box);
+            hline(56f, rxx, y0 + DAY_HOUR / 2f);
+            ln(52f, y0, 52f, y0 + DAY_HOUR, box);
+            text(String.format(ES, "%02d", 7 + i), 15f, y0 + 20f, 13f, false, Paint.Align.LEFT,
+                    Color.BLACK);
+        }
+        ln(14f, 145f + DAY_HOUR * 12, rxx, 145f + DAY_HOUR * 12, box);
+        markNow(ref.date, 145f);
+    }
+
+    /** Semana en siete bandas (lunes a domingo), con tres lineas de escribir cada una. */
+    private void weekHorario(PageRef ref) {
+        weekHeader(ref);
+        LocalDate mon = ref.date;
+        float rxx = rx();
+        float top = 108f;
+        float band = 111f;
+        for (int k = 0; k < 7; k++) {
+            float y0 = top + band * k;
+            LocalDate day = mon.plusDays(k);
+            ln(14f, y0, rxx, y0, box);
+            ln(104f, y0, 104f, y0 + band, box);
+            boolean now = isToday(day);
+            if (now) {
+                rc(14f, y0, 104f, y0 + band, fillP);
+            }
+            int fg = now ? Color.WHITE : Color.BLACK;
+            text(DIA[k].substring(0, 3).toUpperCase(ES), 59f, y0 + 40f, 14f, true,
+                    Paint.Align.CENTER, fg);
+            text(String.valueOf(day.getDayOfMonth()), 59f, y0 + 74f, 28f, false,
+                    Paint.Align.CENTER, fg);
+            link(14f, y0, 104f, y0 + band, PageRef.day(day));
+            for (int r = 1; r <= 3; r++) {
+                hline(112f, rxx, y0 + LINE * r + 8f);
+            }
+        }
+        ln(14f, top + band * 7, rxx, top + band * 7, box);
+    }
+
+    /** Libre: la hoja del dia entera para escribir, con lineas. */
+    private void dayLibre(PageRef ref) {
+        dayHeader(ref.date);
+        float rxx = rx();
+        for (float y = 128f; y <= 886f; y += LINE) {
+            hline(14f, rxx, y);
+        }
+    }
+
+    /** Semana en dos columnas: lunes a jueves a la izquierda; viernes a domingo y notas a la derecha. */
+    private void weekLibre(PageRef ref) {
+        weekHeader(ref);
+        LocalDate mon = ref.date;
+        float rxx = rx();
+        float mid = (14f + rxx) / 2f;
+        float top = 108f;
+        float cell = 194.5f;
+        for (int row = 0; row < 4; row++) {
+            for (int col = 0; col < 2; col++) {
+                int k = row + col * 4;
+                float x0 = col == 0 ? 14f : mid + 6f;
+                float x1 = col == 0 ? mid - 6f : rxx;
+                float y0 = top + cell * row + 4f;
+                float y1 = y0 + cell - 8f;
+                rc(x0, y0, x1, y1, box);
+                String name;
+                if (k < 7) {
+                    LocalDate day = mon.plusDays(k);
+                    name = DIA[k] + " " + day.getDayOfMonth();
+                    link(x0, y0, x1, y0 + 26f, PageRef.day(day));
+                } else {
+                    name = "Notas";
+                }
+                boolean now = k < 7 && isToday(mon.plusDays(k));
+                if (now) {
+                    rc(x0, y0, x1, y0 + 26f, fillP);
+                }
+                text(name, x0 + 8f, y0 + 18f, 13f, true, Paint.Align.LEFT,
+                        now ? Color.WHITE : Color.BLACK);
+                for (float y = y0 + 26f + LINE - 8f; y < y1 - 4f; y += LINE) {
+                    hline(x0 + 6f, x1 - 6f, y);
+                }
+            }
+        }
+    }
+
+    /** Prioridades: tres prioridades, tareas del dia con casillas, y notas. */
+    private void dayPrioridades(PageRef ref, long checks) {
+        dayHeader(ref.date);
+        float rxx = rx();
+        labelBox(14f, 108f, rxx, 127f, "PRIORIDADES");
+        for (int k = 0; k < 3; k++) {
+            checkRow(150f + 34f * k, checks, k, rxx);
+        }
+        labelBox(14f, 258f, rxx, 277f, "TAREAS DEL DIA");
+        for (int k = 0; k < 7; k++) {
+            checkRow(298f + 34f * k, checks, 3 + k, rxx);
+        }
+        labelBox(14f, 548f, rxx, 567f, "NOTAS");
+        for (float y = 586f; y <= 886f; y += LINE) {
+            hline(14f, rxx, y);
+        }
+    }
+
+    /** Semana: tres prioridades con casilla y siete bandas diarias de dos lineas. */
+    private void weekPrioridades(PageRef ref, long checks) {
+        weekHeader(ref);
+        LocalDate mon = ref.date;
+        float rxx = rx();
+        labelBox(14f, 108f, rxx, 127f, "PRIORIDADES DE LA SEMANA");
+        for (int k = 0; k < 3; k++) {
+            checkRow(150f + 34f * k, checks, k, rxx);
+        }
+        float top = 250f;
+        float band = 90f;
+        for (int k = 0; k < 7; k++) {
+            float y0 = top + band * k;
+            LocalDate day = mon.plusDays(k);
+            ln(14f, y0, rxx, y0, box);
+            boolean now = isToday(day);
+            if (now) {
+                rc(14f, y0, 120f, y0 + 28f, fillP);
+            }
+            text(DIA[k].substring(0, 3).toUpperCase(ES) + " " + day.getDayOfMonth(), 20f,
+                    y0 + 20f, 13f, true, Paint.Align.LEFT, now ? Color.WHITE : Color.BLACK);
+            link(14f, y0, 120f, y0 + 28f, PageRef.day(day));
+            hline(130f, rxx, y0 + 26f);
+            hline(14f, rxx, y0 + 26f + LINE);
+        }
+        ln(14f, top + band * 7, rxx, top + band * 7, box);
     }
 
     // ------------------------------------------------------------------ notas

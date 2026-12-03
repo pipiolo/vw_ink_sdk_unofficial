@@ -467,6 +467,15 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 return;
             }
             fullRect.set(0, 0, getWidth(), getHeight());
+            if (controller.isRunning() && areaRestore != ViwoodsEinkMode.GL16) {
+                // El sistema da el repintado por bueno aunque el panel a veces no lo muestra:
+                // se hace en GL16 (refresco mas fuerte, sin el parpadeo del GC) y se vuelve
+                // despues al modo de escritura.
+                removeCallbacks(restoreRunnable);
+                pendingRestore = areaRestore;
+                controller.setDisplayMode(ViwoodsEinkMode.GL16);
+                postDelayed(restoreRunnable, RESTORE_DELAY_MS);
+            }
             renderInSession(new Rect(fullRect), "ajuste");
             // Pasada final normal: deja en pantalla siempre la hoja actual.
             removeCallbacks(finalRunnable);

@@ -476,7 +476,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 controller.setDisplayMode(ViwoodsEinkMode.GL16);
                 postDelayed(restoreRunnable, RESTORE_DELAY_MS);
             }
-            renderInSession(new Rect(fullRect), "ajuste");
+            if (controller.isRunning() && !fullRect.isEmpty()) {
+                ViwoodsInkRenderResult r1 = controller.renderNow(fullRect);
+                pageDiag = pageDiag + " | ajuste GL16: " + (r1 == null ? "sin resultado" : r1.status);
+            }
             // Pasada final normal: deja en pantalla siempre la hoja actual.
             removeCallbacks(finalRunnable);
             postDelayed(finalRunnable, 250L);

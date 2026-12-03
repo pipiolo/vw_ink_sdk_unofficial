@@ -451,9 +451,21 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         notifyState();
     }
 
+    private int settleTries;
+
     private final Runnable settleRunnable = new Runnable() {
         @Override
         public void run() {
+            // Si el lapiz o un dedo estan en uso, no se abre una sesion de tinta aparte: podria
+            // cruzarse con la escritura o el lazo y dejar la tinta descolocada. Se reintenta.
+            if (System.currentTimeMillis() - lastActivityMs < 1500L) {
+                if (settleTries++ < 4) {
+                    postDelayed(this, 800L);
+                } else {
+                    pageDiag = pageDiag + " | ajuste omitido (en uso)";
+                }
+                return;
+            }
             fullRect.set(0, 0, getWidth(), getHeight());
             renderInSession(new Rect(fullRect), "ajuste");
             // Pasada final normal: deja en pantalla siempre la hoja actual.
@@ -494,6 +506,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         invalidate();
         // Segundo pintado dentro de una sesion de tinta (como al escribir), con margen para
         // que termine el primero, y una pasada final normal.
+        settleTries = 0;
         removeCallbacks(settleRunnable);
         removeCallbacks(finalRunnable);
         postDelayed(settleRunnable, 500L);

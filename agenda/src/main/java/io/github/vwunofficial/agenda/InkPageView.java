@@ -1153,21 +1153,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 } else {
                     // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
-                    lassoDiag = base + "\nselecci\u00f3n lista (men\u00fa junto a la escritura)";
-                    // se pinta ya, en este mismo evento del lapiz: asi el sistema de tinta lo muestra
-                    // sin esperar a otro toque (la curva del lazo desaparece y sale el menu)
-                    menuMode = 1;
-                    menuNeedsRefresh = true;
-                    menuShownMs = System.currentTimeMillis();
-                    menuHoverCount = 0;
-                    lastHoverMs = menuShownMs;
-                    main.removeCallbacks(menuFallbackRunnable);
-                    main.postDelayed(menuFallbackRunnable, 6000L);
-                    main.removeCallbacks(menuWatchRunnable);
-                    main.postDelayed(menuWatchRunnable, 100L);
+                    lassoDiag = base + "\nselecci\u00f3n lista (acciones en la fila del lazo)";
                     redrawLocked();
                     Rect ov = drawPendingOverlay();
-                    // zona pequena (como el borrador): curva del lazo + seleccion + menu
                     float[] lp = b.raw();
                     int ln = b.size();
                     float lx0 = Float.MAX_VALUE;
@@ -1185,7 +1173,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     if (ov != null) {
                         dirty.union(ov);
                     }
-                    menuRegion.set(dirty);
                 }
             } else {
                 dirty.setEmpty();
@@ -1618,6 +1605,68 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             redrawLocked();
         }
         fullRefresh(areaRestore);
+    }
+
+    /** Acciones de la fila del lazo (hilo principal): tarea, borrar, mover, copiar, pegar. */
+    void lassoAction(int kind) {
+        if (kind == IconButton.PASTE) {
+            startPaste();
+            return;
+        }
+        if (!hasPending()) {
+            if (listener != null) {
+                listener.onNotice("Haz primero un lazo alrededor de lo escrito");
+            }
+            return;
+        }
+        if (kind == IconButton.TASK) {
+            if (listener != null) {
+                listener.onCreateTask();
+            }
+        } else if (kind == IconButton.TRASH) {
+            int n = deleteSelection();
+            if (n == 0 && listener != null) {
+                listener.onNotice("Esa escritura es una tarea y no se borra");
+            }
+            fullRefresh(areaRestore);
+        } else if (kind == IconButton.MOVE) {
+            boolean ok = beginMove();
+            if (listener != null) {
+                listener.onNotice(ok ? "Toca con el l\u00e1piz donde quieres dejarlo"
+                        : "Esa escritura es una tarea y no se mueve");
+            }
+            fullRefresh(areaRestore);
+        } else if (kind == IconButton.COPY) {
+            Task c = copySelection();
+            if (c != null) {
+                synchronized (lock) {
+                    clip = c;
+                }
+                if (listener != null) {
+                    listener.onNotice("Copiado. Pulsa Pegar y toca donde quieras dejarlo");
+                }
+            }
+            fullRefresh(areaRestore);
+        }
+    }
+
+    /** Pegar lo copiado: el siguiente toque con el lapiz lo deja centrado ahi. */
+    void startPaste() {
+        boolean ok;
+        synchronized (lock) {
+            ok = clip != null;
+            if (ok) {
+                pendingSel = null;
+                placeStrokes = clip.strokes;
+                placeW = clip.w;
+                placeH = clip.h;
+                placeOrigin = null;
+                placeDownX = Float.NaN;
+            }
+        }
+        if (listener != null) {
+            listener.onNotice(ok ? "Toca con el l\u00e1piz donde quieres pegarlo" : "No hay nada copiado");
+        }
     }
 
     /** Un toque en el menu contextual: ejecuta la accion y el menu desaparece. */

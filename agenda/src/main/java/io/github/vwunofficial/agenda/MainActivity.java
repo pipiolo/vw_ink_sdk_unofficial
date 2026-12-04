@@ -37,6 +37,7 @@ public final class MainActivity extends Activity
     private IconButton clearButton;
     private LinearLayout menuBar;
     private LinearLayout settingsRow;
+    private LinearLayout selRow;
     private IconButton autoButton;
     private IconButton modeButton;
     private IconButton lassoButton;
@@ -363,6 +364,36 @@ public final class MainActivity extends Activity
         setLp.leftMargin = 0;
         setLp.topMargin = cell;
         root.addView(settingsRow, setLp);
+
+        // Acciones del lazo (iconos pequenos): visibles mientras el lazo esta activo.
+        selRow = new LinearLayout(this);
+        selRow.setOrientation(LinearLayout.HORIZONTAL);
+        selRow.setBackground(panel());
+        int sp = (int) (4 * d);
+        selRow.setPadding(sp, sp, sp, sp);
+        int[] selKinds = {IconButton.TASK, IconButton.TRASH, IconButton.MOVE, IconButton.COPY,
+                IconButton.PASTE, IconButton.CROSS};
+        for (final int k : selKinds) {
+            IconButton ib = icon(k, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (k == IconButton.CROSS) {
+                        inkView.cancelPlace();
+                        cancelLasso();
+                    } else {
+                        inkView.lassoAction(k);
+                    }
+                }
+            });
+            selRow.addView(ib, new LinearLayout.LayoutParams((int) (36 * d), (int) (36 * d)));
+        }
+        selRow.setVisibility(View.GONE);
+        FrameLayout.LayoutParams selLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        selLp.leftMargin = (int) (8 * d);
+        selLp.topMargin = cell + (int) (4 * d);
+        root.addView(selRow, selLp);
 
         // Selector de espesores (sale a la derecha del boli o del resaltador).
         levelBar = new LinearLayout(this);
@@ -781,7 +812,11 @@ public final class MainActivity extends Activity
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
         cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
-
+        boolean showSel = lassoOn && !taskMode;
+        selRow.setVisibility(showSel ? View.VISIBLE : View.GONE);
+        if (showSel) {
+            settingsRow.setVisibility(View.GONE);
+        }
     }
 
     private void updateRefreshButtons() {

@@ -166,6 +166,24 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     };
     private volatile long menuShownMs;
     private volatile int menuHoverCount;
+    private final Rect menuRegion = new Rect();
+    private int menuRetries;
+    // si el primer refresco no llega a pintar el menu, se reintenta solo su zona (poco parpadeo)
+    private final Runnable menuRetryRunnable = new Runnable() {
+        @Override
+        public void run() {
+            boolean show;
+            synchronized (lock) {
+                show = menuMode != 0;
+            }
+            if (!show || menuRetries <= 0) {
+                return;
+            }
+            menuRetries--;
+            regionRefresh(menuRegion, areaRestore);
+            main.postDelayed(this, 1300L);
+        }
+    };
     private volatile long lastHoverMs;
     // el lapiz esta fuera cuando dejan de llegar eventos de hover: entonces se refresca
     private final Runnable menuWatchRunnable = new Runnable() {
@@ -219,9 +237,15 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 pasteX = downX;
                 pasteY = downY;
                 redrawLocked();
-                drawPendingOverlay();
+                Rect ovp = drawPendingOverlay();
+                if (ovp != null) {
+                    menuRegion.set(ovp);
+                }
             }
             fullRefresh(areaRestore);
+            menuRetries = 3;
+            main.removeCallbacks(menuRetryRunnable);
+            main.postDelayed(menuRetryRunnable, 1300L);
         }
     };
     // modo "colocar" (mover o pegar): la escritura normalizada se deja donde se toque con el lapiz
@@ -387,6 +411,25 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         controller.setDisplayMode(ViwoodsEinkMode.GC);
         fullRect.set(0, 0, getWidth(), getHeight());
         controller.renderNow(fullRect);
+        invalidate();
+        postDelayed(restoreRunnable, RESTORE_DELAY_MS);
+    }
+
+    /** Como fullRefresh, pero solo de una zona (parpadea poco): para reintentar el menu del lazo. */
+    private void regionRefresh(Rect r, ViwoodsEinkMode restore) {
+        if (!controller.isRunning() || getWidth() == 0 || r.isEmpty()) {
+            invalidate();
+            return;
+        }
+        removeCallbacks(restoreRunnable);
+        pendingRestore = restore;
+        controller.setDisplayMode(ViwoodsEinkMode.GC);
+        Rect z = new Rect(r);
+        z.inset(-24, -24);
+        if (!z.intersect(0, 0, getWidth(), getHeight())) {
+            return;
+        }
+        controller.renderNow(z);
         invalidate();
         postDelayed(restoreRunnable, RESTORE_DELAY_MS);
     }
@@ -995,6 +1038,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     + menuHoverCount + "; \u00faltimo hace "
                     + (System.currentTimeMillis() - lastHoverMs) + " ms";
             fullRefresh(areaRestore);
+            menuRetries = 4;
+            main.removeCallbacks(menuRetryRunnable);
+            main.postDelayed(menuRetryRunnable, 1300L);
         }
     }
 
@@ -1139,6 +1185,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     if (ov != null) {
                         dirty.union(ov);
                     }
+                    menuRegion.set(dirty);
                 }
             } else {
                 dirty.setEmpty();

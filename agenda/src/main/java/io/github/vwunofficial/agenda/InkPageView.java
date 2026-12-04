@@ -1108,6 +1108,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         return r != null && r.contains((int) x, (int) y);
     }
 
+    private boolean menuPreviewed;
+    private boolean lassoCleaned;
+
     private Rect lassoEvent(ViwoodsInkEvent e) {
         if (e.actionType == ViwoodsInkAction.DOWN
                 || (e.actionType == ViwoodsInkAction.MOVE && !lassoActive)) {
@@ -1120,6 +1123,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             lassoPts = 1;
             lassoMaxGapMs = 0L;
             lassoLastNs = System.nanoTime();
+            menuPreviewed = false;
+            lassoCleaned = false;
             main.removeCallbacks(showPendingRunnable);
             setDirty(e.x, e.y, e.x, e.y);
         } else if (e.actionType == ViwoodsInkAction.MOVE) {
@@ -1128,8 +1133,38 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             lassoMaxGapMs = Math.max(lassoMaxGapMs, (nowNs - lassoLastNs) / 1000000L);
             lassoLastNs = nowNs;
             lassoPts++;
+            boolean wiped = false;
+            if (pendingSel != null && !lassoCleaned && lasso.extent() > tapSlop) {
+                // un lazo nuevo encima de una seleccion anterior: se quita la anterior (con el lapiz apoyado)
+                lassoCleaned = true;
+                pendingSel = null;
+                menuMode = 0;
+                menuRects.clear();
+                menuKinds.clear();
+                redrawLocked();
+                wiped = true;
+            }
             dashLine(lastX, lastY, e.x, e.y);
             setDirty(lastX, lastY, e.x, e.y);
+            float dens = getResources().getDisplayMetrics().density;
+            if (wiped) {
+                dirty.set(0, 0, getWidth(), getHeight());
+            }
+            if (!menuPreviewed && lassoPts > 20 && lassoDist > 200f * dens
+                    && Math.hypot(e.x - lasso.firstX(), e.y - lasso.firstY()) < 40f * dens) {
+                // el lazo se esta cerrando: el menu se pinta YA, con el lapiz todavia apoyado
+                // (el panel solo repinta de forma fiable mientras el lapiz toca)
+                List<Stroke> early = Geometry.select(strokes, lasso.build(scale, offX, 0f));
+                if (!early.isEmpty()) {
+                    pendingSel = early;
+                    menuMode = 1;
+                    Rect ovEarly = drawPendingOverlay();
+                    menuPreviewed = true;
+                    if (ovEarly != null) {
+                        dirty.union(ovEarly);
+                    }
+                }
+            }
             lastX = e.x;
             lastY = e.y;
         } else if (e.isUpOrCancel()) {
@@ -1162,6 +1197,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 menuMode = 0;
                 menuRects.clear();
                 menuKinds.clear();
+                menuPreviewed = false;
                 lassoUpNs = System.nanoTime();
                 final long gapMs = lassoMaxGapMs;
                 final int pts = lassoPts;
@@ -1192,9 +1228,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 } else {
                     // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
-                    lassoDiag = base + "\nselecci\u00f3n lista (acciones en la fila del lazo)";
+                    lassoDiag = base + "\nselecci\u00f3n lista (men\u00fa junto a la escritura)";
                     selState();
-                    // la curva del lazo se queda a la vista mientras haya seleccion
+                    // la curva del lazo se queda a la vista; el menu sale debajo de la seleccion
+                    menuMode = 1;
+                    Rect ovUp = drawPendingOverlay();
                     float[] lp = b.raw();
                     int ln = b.size();
                     float lx0 = Float.MAX_VALUE;
@@ -1209,6 +1247,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     }
                     dirty.set(Math.max(0, (int) lx0 - 6), Math.max(0, (int) ly0 - 6),
                             Math.min(getWidth(), (int) lx1 + 7), Math.min(getHeight(), (int) ly1 + 7));
+                    if (ovUp != null) {
+                        dirty.union(ovUp);
+                    }
                 }
             } else {
                 dirty.setEmpty();

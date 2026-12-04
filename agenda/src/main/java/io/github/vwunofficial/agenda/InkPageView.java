@@ -66,6 +66,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         /** Toque de lapiz en (x, y) de la vista; true si cae sobre un control nativo y lo ha pulsado. */
         boolean onUiTap(float x, float y);
 
+        /** Hay (o ya no hay) una seleccion de lazo pendiente: muestra u oculta la fila de acciones. */
+        void onSelectionState(boolean has);
+
         /** Mueve una tarea del To Do Master tantos puestos (negativo = sube). */
         void onMoveTask(long taskId, int dir);
     }
@@ -1075,6 +1078,24 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    private void selState() {
+        final boolean has;
+        synchronized (lock) {
+            has = pendingSel != null;
+        }
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                if (listener != null) {
+                    listener.onSelectionState(has);
+                }
+            }
+        });
+    }
+
+    private boolean uiTapDown;
+    private float uiDownX;
+    private float uiDownY;
     private volatile Rect uiRect;
 
     /** Zona (coordenadas de la vista) ocupada por la fila de acciones del lazo; null si no esta. */
@@ -1172,6 +1193,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
                     lassoDiag = base + "\nselecci\u00f3n lista (acciones en la fila del lazo)";
+                    selState();
                     // la curva del lazo se queda a la vista mientras haya seleccion
                     float[] lp = b.raw();
                     int ln = b.size();
@@ -1310,6 +1332,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             redrawLocked();
             empty = strokes.isEmpty() && checks == 0L;
         }
+        selState();
         if (n > 0) {
             if (empty) {
                 dropEmptyPage();
@@ -1460,6 +1483,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             pendingSel = null;
             redrawLocked();
         }
+        selState();
         return sel;
     }
 
@@ -1516,6 +1540,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             menuMode = 0;
             redrawLocked();
         }
+        selState();
         pushFullRefresh();
     }
 
@@ -1642,14 +1667,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (n == 0 && listener != null) {
                 listener.onNotice("Esa escritura es una tarea y no se borra");
             }
-            fullRefresh(areaRestore);
+            actionRefresh();
         } else if (kind == IconButton.MOVE) {
             boolean ok = beginMove();
             if (listener != null) {
                 listener.onNotice(ok ? "Toca con el l\u00e1piz donde quieres dejarlo"
                         : "Esa escritura es una tarea y no se mueve");
             }
-            fullRefresh(areaRestore);
+            actionRefresh();
         } else if (kind == IconButton.COPY) {
             Task c = copySelection();
             if (c != null) {
@@ -1657,11 +1682,23 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     clip = c;
                 }
                 if (listener != null) {
-                    listener.onNotice("Copiado. Pulsa Pegar y toca donde quieras dejarlo");
+                    listener.onNotice("Copiado. Para pegar, mant\u00e9n el dedo pulsado donde quieras dejarlo");
                 }
             }
-            fullRefresh(areaRestore);
+            actionRefresh();
         }
+        selState();
+    }
+
+    /** Refresco tras una accion del lazo: ahora y otra vez a los 1,4 s (el panel ignora a veces el primero). */
+    private void actionRefresh() {
+        fullRefresh(areaRestore);
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                fullRefresh(areaRestore);
+            }
+        }, 1400L);
     }
 
     /** Pegar lo copiado: el siguiente toque con el lapiz lo deja centrado ahi. */
@@ -2036,6 +2073,31 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     return dirty;
                 }
             }
+            if (penMode != 1 && !lassoMode) {
+                if (event.actionType == ViwoodsInkAction.DOWN && pendingSel != null
+                        && uiHit(event.x, event.y)) {
+                    uiTapDown = true;
+                    uiDownX = event.x;
+                    uiDownY = event.y;
+                }
+                if (uiTapDown) {
+                    if (event.isUpOrCancel()) {
+                        uiTapDown = false;
+                        final float ux = uiDownX;
+                        final float uy = uiDownY;
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (listener != null) {
+                                    listener.onUiTap(ux, uy);
+                                }
+                            }
+                        });
+                    }
+                    dirty.setEmpty();
+                    return dirty;
+                }
+            }
             if (ref != null && ref.inkable()) {
                 if (penMode == 1 || lassoMode) {
                     return lassoEvent(event);
@@ -2048,6 +2110,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (event.actionType == ViwoodsInkAction.DOWN && (menuMode != 0 || pendingSel != null)) {
                 menuMode = 0;
                 pendingSel = null;
+                selState();
                 menuRects.clear();
                 menuKinds.clear();
             }

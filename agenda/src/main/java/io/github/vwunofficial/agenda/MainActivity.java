@@ -38,6 +38,7 @@ public final class MainActivity extends Activity
     private LinearLayout menuBar;
     private LinearLayout settingsRow;
     private LinearLayout selRow;
+    private boolean selPending;
     private IconButton autoButton;
     private IconButton modeButton;
     private IconButton lassoButton;
@@ -372,7 +373,7 @@ public final class MainActivity extends Activity
         int sp = (int) (4 * d);
         selRow.setPadding(sp, sp, sp, sp);
         int[] selKinds = {IconButton.TASK, IconButton.TRASH, IconButton.MOVE, IconButton.COPY,
-                IconButton.PASTE, IconButton.CROSS};
+                IconButton.CROSS};
         for (final int k : selKinds) {
             IconButton ib = icon(k, new View.OnClickListener() {
                 @Override
@@ -651,6 +652,14 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onSelectionState(boolean has) {
+        if (selPending != has) {
+            selPending = has;
+            updateLassoButton();
+        }
+    }
+
+    @Override
     public boolean onUiTap(float x, float y) {
         if (selRow.getVisibility() != View.VISIBLE) {
             return false;
@@ -850,14 +859,14 @@ public final class MainActivity extends Activity
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
         cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
-        boolean showSel = lassoOn && !taskMode;
+        boolean showSel = !taskMode && (lassoOn || selPending);
         selRow.setVisibility(showSel ? View.VISIBLE : View.GONE);
         if (showSel) {
             settingsRow.setVisibility(View.GONE);
             FrameLayout.LayoutParams sl = (FrameLayout.LayoutParams) selRow.getLayoutParams();
             int rootW = ((View) selRow.getParent()).getWidth();
             int left = lassoButton.getLeft() + menuBar.getLeft();
-            int rowW = (int) (6 * 36 * getResources().getDisplayMetrics().density) + 16;
+            int rowW = (int) (5 * 36 * getResources().getDisplayMetrics().density) + 16;
             if (rootW > 0 && left + rowW > rootW) {
                 left = rootW - rowW;
             }

@@ -57,6 +57,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         /** Reabre una tarea completada (desde la hoja de completadas). */
         void onReopenTask(long taskId);
 
+        /** Menu contextual del lazo: crear tarea con la seleccion (la toma con takePending). */
+        void onCreateTask();
+
+        /** Mensaje breve para el usuario. */
+        void onNotice(String text);
+
         /** Mueve una tarea del To Do Master tantos puestos (negativo = sube). */
         void onMoveTask(long taskId, int dir);
     }
@@ -138,6 +144,54 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private boolean eraserEnabled = true;
     private float lassoDist;
     private List<Stroke> pendingSel;
+    // menu contextual (iconos pequenos): 0 nada, 1 sobre la seleccion del lazo, 2 "pegar" tras toque largo
+    private int menuMode;
+    private float pasteX;
+    private float pasteY;
+    private Task clip;
+    private final ArrayList<RectF> menuRects = new ArrayList<>();
+    private final ArrayList<Integer> menuKinds = new ArrayList<>();
+    private final Paint menuLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint menuFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path menuPath = new Path();
+    private final RectF menuOval = new RectF();
+    private boolean menuTapDown;
+    private float menuDownX;
+    private float menuDownY;
+    private boolean longFired;
+    private final Runnable showMenuRunnable = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (lock) {
+                if (pendingSel == null) {
+                    return;
+                }
+                menuMode = 1;
+                redrawLocked();
+                drawPendingOverlay();
+            }
+            pushFullRefresh();
+        }
+    };
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (lock) {
+                if (clip == null || ref == null || !ref.inkable() || placeStrokes != null
+                        || hotspotAt(downX, downY) != null) {
+                    return;
+                }
+                longFired = true;
+                pendingSel = null;
+                menuMode = 2;
+                pasteX = downX;
+                pasteY = downY;
+                redrawLocked();
+                drawPendingOverlay();
+            }
+            pushFullRefresh();
+        }
+    };
     // modo "colocar" (mover o pegar): la escritura normalizada se deja donde se toque con el lapiz
     private List<Stroke> placeStrokes;
     private float placeW;
@@ -534,6 +588,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             current = null;
             strokeActive = false;
             pendingSel = null;
+            menuMode = 0;
+            menuRects.clear();
+            menuKinds.clear();
             if (placeOrigin != null) { // un "mover" no sobrevive al cambio de hoja; un "pegar" si
                 placeOrigin = null;
                 placeStrokes = null;
@@ -946,6 +1003,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 lassoActive = false;
                 lasso = null;
                 pendingSel = null;
+                menuMode = 0;
+                menuRects.clear();
+                menuKinds.clear();
                 lassoUpNs = System.nanoTime();
                 final long gapMs = lassoMaxGapMs;
                 final int pts = lassoPts;
@@ -976,7 +1036,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 } else {
                     // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
-                    lassoDiag = base + "\nselecci\u00f3n lista (botones en la barra)";
+                    lassoDiag = base + "\nselecci\u00f3n lista (men\u00fa junto a la escritura)";
+                    main.post(showMenuRunnable);
                 }
             } else {
                 dirty.setEmpty();
@@ -1303,61 +1364,201 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 return;
             }
             pendingSel = null;
+            menuMode = 0;
             redrawLocked();
         }
         pushFullRefresh();
     }
 
-    /** Botones "Crear tarea" / "Cancelar" bajo la escritura seleccionada. Bajo lock. */
+    /** Menu contextual de iconos pequenos: junto a la seleccion (modo 1) o en el punto de "pegar" (modo 2). */
     private Rect drawPendingOverlay() {
-        if (pendingSel == null || bitmapCanvas == null) {
+        menuRects.clear();
+        menuKinds.clear();
+        if (bitmapCanvas == null || bitmap == null) {
             return null;
         }
-        float minX = Float.MAX_VALUE;
-        float maxX = -Float.MAX_VALUE;
-        float minY = Float.MAX_VALUE;
-        float maxY = -Float.MAX_VALUE;
-        for (Stroke s : pendingSel) {
-            for (int i = 0; i < s.count; i++) {
-                float x = s.pts[i * 3] * scale + offX;
-                float y = s.pts[i * 3 + 1] * scale;
-                minX = Math.min(minX, x);
-                maxX = Math.max(maxX, x);
-                minY = Math.min(minY, y);
-                maxY = Math.max(maxY, y);
+        float d = getResources().getDisplayMetrics().density;
+        float bs = 36f * d; // tamano de cada boton
+        float pad = 4f * d;
+        float minX;
+        float maxX;
+        float minY;
+        float maxY;
+        if (menuMode == 1 && pendingSel != null) {
+            minX = Float.MAX_VALUE;
+            maxX = -Float.MAX_VALUE;
+            minY = Float.MAX_VALUE;
+            maxY = -Float.MAX_VALUE;
+            for (Stroke st : pendingSel) {
+                for (int i = 0; i < st.count; i++) {
+                    float x = st.pts[i * 3] * scale + offX;
+                    float y = st.pts[i * 3 + 1] * scale;
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                    minY = Math.min(minY, y);
+                    maxY = Math.max(maxY, y);
+                }
+            }
+            menuKinds.add(IconButton.TASK);
+            menuKinds.add(IconButton.TRASH);
+            menuKinds.add(IconButton.MOVE);
+            menuKinds.add(IconButton.COPY);
+            menuKinds.add(IconButton.CROSS);
+        } else if (menuMode == 2) {
+            minX = pasteX;
+            maxX = pasteX;
+            minY = pasteY - bs / 2f;
+            maxY = pasteY - bs / 2f;
+            menuKinds.add(IconButton.PASTE);
+        } else {
+            return null;
+        }
+        menuLine.setStyle(Paint.Style.STROKE);
+        menuLine.setStrokeCap(Paint.Cap.ROUND);
+        menuLine.setStrokeJoin(Paint.Join.ROUND);
+        menuLine.setStrokeWidth(1.8f * d);
+        menuLine.setColor(Color.BLACK);
+        menuFill.setStyle(Paint.Style.FILL);
+        if (menuMode == 1) {
+            // marco punteado ligero de la seleccion
+            menuLine.setPathEffect(new android.graphics.DashPathEffect(new float[] {8f, 6f}, 0f));
+            bitmapCanvas.drawRect(minX - 8f, minY - 8f, maxX + 8f, maxY + 8f, menuLine);
+            menuLine.setPathEffect(null);
+        }
+        int n = menuKinds.size();
+        float w = n * bs + 2 * pad;
+        float h = bs + 2 * pad;
+        float x0 = Math.max(6f, Math.min(bitmap.getWidth() - w - 6f, (minX + maxX) / 2f - w / 2f));
+        float y0 = maxY + 14f;
+        if (y0 + h > bitmap.getHeight() - 6f) {
+            y0 = Math.max(6f, minY - h - 14f);
+        }
+        menuFill.setColor(Color.WHITE);
+        bitmapCanvas.drawRoundRect(x0, y0, x0 + w, y0 + h, 8f * d, 8f * d, menuFill);
+        bitmapCanvas.drawRoundRect(x0, y0, x0 + w, y0 + h, 8f * d, 8f * d, menuLine);
+        menuFill.setColor(Color.BLACK);
+        for (int i = 0; i < n; i++) {
+            float bx = x0 + pad + i * bs;
+            menuRects.add(new RectF(bx, y0 + pad, bx + bs, y0 + pad + bs));
+            IconButton.drawIcon(bitmapCanvas, menuKinds.get(i), bx + bs / 2f, y0 + pad + bs / 2f,
+                    bs * 0.3f, d, menuLine, menuFill, menuPath, menuOval, -1, 0, false, false);
+        }
+        return new Rect(Math.max(0, (int) Math.min(minX - 12f, x0) - 2),
+                Math.max(0, (int) Math.min(minY - 12f, y0) - 2),
+                Math.min(bitmap.getWidth(), (int) Math.max(maxX + 12f, x0 + w) + 2),
+                Math.min(bitmap.getHeight(), (int) Math.max(maxY + 12f, y0 + h) + 2));
+    }
+
+    /** Indice del icono del menu tocado en (x, y), o -1. Bajo lock. */
+    private int menuIndexAt(float x, float y) {
+        for (int i = 0; i < menuRects.size(); i++) {
+            RectF r = menuRects.get(i);
+            if (r.left - 4f <= x && x <= r.right + 4f && r.top - 4f <= y && y <= r.bottom + 4f) {
+                return i;
             }
         }
-        ovFill.setColor(Color.WHITE);
-        ovFill.setStyle(Paint.Style.FILL);
-        ovLine.setColor(Color.BLACK);
-        ovLine.setStyle(Paint.Style.STROKE);
-        ovLine.setStrokeWidth(3f);
-        ovText.setColor(Color.BLACK);
-        ovText.setTextSize(30f);
-        ovText.setTextAlign(Paint.Align.CENTER);
-        // marco de la seleccion
-        bitmapCanvas.drawRect(minX - 8f, minY - 8f, maxX + 8f, maxY + 8f, ovLine);
-        float bw = 230f;
-        float bh = 70f;
-        float w = bitmap.getWidth();
-        float h = bitmap.getHeight();
-        float x0 = Math.max(10f, Math.min(w - 2 * bw - 30f, (minX + maxX) / 2f - bw));
-        float y0 = maxY + 24f;
-        if (y0 + bh > h - 10f) {
-            y0 = Math.max(10f, minY - bh - 24f);
+        return -1;
+    }
+
+    /** Cierra el menu contextual y repinta (hilo principal). */
+    private void closeMenu() {
+        synchronized (lock) {
+            menuMode = 0;
+            menuRects.clear();
+            menuKinds.clear();
+            pendingSel = null;
+            redrawLocked();
         }
-        pendOk.set(x0, y0, x0 + bw, y0 + bh);
-        pendCancel.set(x0 + bw + 20f, y0, x0 + 2 * bw + 20f, y0 + bh);
-        bitmapCanvas.drawRect(pendOk.left, pendOk.top, pendOk.right, pendOk.bottom, ovFill);
-        bitmapCanvas.drawRect(pendOk.left, pendOk.top, pendOk.right, pendOk.bottom, ovLine);
-        bitmapCanvas.drawText("Crear tarea", pendOk.centerX(), pendOk.centerY() + 10f, ovText);
-        bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovFill);
-        bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovLine);
-        bitmapCanvas.drawText("Cancelar", pendCancel.centerX(), pendCancel.centerY() + 10f, ovText);
-        return new Rect(Math.max(0, (int) Math.min(minX - 12f, pendOk.left) - 2),
-                Math.max(0, (int) Math.min(minY - 12f, pendOk.top) - 2),
-                Math.min(bitmap.getWidth(), (int) Math.max(maxX + 12f, pendCancel.right) + 2),
-                Math.min(bitmap.getHeight(), (int) Math.max(maxY + 12f, pendCancel.bottom) + 2));
+        fullRefresh(areaRestore);
+    }
+
+    /** Un toque en el menu contextual: ejecuta la accion y el menu desaparece. */
+    private boolean menuTap(float x, float y) {
+        int kind = -1;
+        int mode;
+        synchronized (lock) {
+            mode = menuMode;
+            if (mode == 0) {
+                return false;
+            }
+            int i = menuIndexAt(x, y);
+            if (i >= 0) {
+                kind = menuKinds.get(i);
+            }
+        }
+        if (kind < 0) {
+            closeMenu(); // un toque fuera: se cierra
+            return true;
+        }
+        if (kind == IconButton.PASTE) {
+            float px;
+            float py;
+            synchronized (lock) {
+                px = pasteX;
+                py = pasteY;
+                menuMode = 0;
+                menuRects.clear();
+                menuKinds.clear();
+                if (clip != null) {
+                    placeStrokes = clip.strokes;
+                    placeW = clip.w;
+                    placeH = clip.h;
+                    placeOrigin = null;
+                }
+            }
+            placeAt((px - offX) / scale, py / scale);
+            return true;
+        }
+        if (kind == IconButton.TASK) {
+            synchronized (lock) {
+                menuMode = 0;
+                menuRects.clear();
+                menuKinds.clear();
+            }
+            if (listener != null) {
+                listener.onCreateTask();
+            }
+            return true;
+        }
+        if (kind == IconButton.TRASH) {
+            int n = deleteSelection();
+            synchronized (lock) {
+                menuMode = 0;
+            }
+            if (n == 0 && listener != null) {
+                listener.onNotice("Esa escritura es una tarea y no se borra");
+            }
+            fullRefresh(areaRestore);
+            return true;
+        }
+        if (kind == IconButton.MOVE) {
+            boolean ok = beginMove();
+            synchronized (lock) {
+                menuMode = 0;
+            }
+            if (listener != null) {
+                listener.onNotice(ok ? "Toca con el l\u00e1piz donde quieres dejarlo"
+                        : "Esa escritura es una tarea y no se mueve");
+            }
+            fullRefresh(areaRestore);
+            return true;
+        }
+        if (kind == IconButton.COPY) {
+            Task c = copySelection();
+            synchronized (lock) {
+                menuMode = 0;
+                if (c != null) {
+                    clip = c;
+                }
+            }
+            if (listener != null) {
+                listener.onNotice("Copiado. Para pegar: toque largo con el dedo en un hueco");
+            }
+            fullRefresh(areaRestore);
+            return true;
+        }
+        closeMenu(); // cancelar
+        return true;
     }
 
     // ------------------------------------------------------------------ toques (vinculos)
@@ -1373,19 +1574,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Toque corto en (x, y): navegar o marcar una casilla. Hilo principal. */
     private void handleTap(float x, float y) {
-        List<Stroke> sel = null;
-        boolean pending;
-        synchronized (lock) {
-            pending = pendingSel != null;
-            if (pending && pendOk.contains(x, y)) {
-                sel = pendingSel;
-            }
+        if (menuTap(x, y)) {
+            return;
         }
-        if (pending) {
+        if (hasPending()) {
             clearPending();
-            if (sel != null && listener != null) {
-                listener.onLassoSelected(sel);
-            }
             return;
         }
         Hotspot h;
@@ -1449,12 +1642,18 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            longFired = false;
+            main.removeCallbacks(longPressRunnable);
+            if (clip != null) {
+                main.postDelayed(longPressRunnable, 550L);
+            }
             downX = e.getX();
             downY = e.getY();
             lastCx = downX;
             lastCy = downY;
             maxPointers = 1;
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            main.removeCallbacks(longPressRunnable);
             maxPointers = Math.max(maxPointers, e.getPointerCount());
             downX = centroidX(e);
             downY = centroidY(e);
@@ -1463,7 +1662,17 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         } else if (action == MotionEvent.ACTION_MOVE) {
             lastCx = centroidX(e);
             lastCy = centroidY(e);
+            if (Math.hypot(lastCx - downX, lastCy - downY) > tapSlop) {
+                main.removeCallbacks(longPressRunnable);
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            main.removeCallbacks(longPressRunnable);
         } else if (action == MotionEvent.ACTION_UP) {
+            main.removeCallbacks(longPressRunnable);
+            if (longFired) {
+                longFired = false;
+                return true; // el toque largo ya mostro el menu "Pegar"
+            }
             if (maxPointers >= 2) {
                 // Dos dedos hacia arriba/abajo: hoja anterior/siguiente (notas o To Do).
                 float dx = lastCx - downX;
@@ -1585,6 +1794,29 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (placeStrokes != null && ref != null && ref.inkable()) {
                 return placeEvent(event);
             }
+            if (menuMode != 0 && ref != null && ref.inkable()) {
+                // el lapiz sobre el menu contextual: un toque lo acciona (no escribe)
+                if (event.actionType == ViwoodsInkAction.DOWN && menuIndexAt(event.x, event.y) >= 0) {
+                    menuTapDown = true;
+                    menuDownX = event.x;
+                    menuDownY = event.y;
+                }
+                if (menuTapDown) {
+                    if (event.isUpOrCancel()) {
+                        menuTapDown = false;
+                        final float mx = menuDownX;
+                        final float my = menuDownY;
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                menuTap(mx, my);
+                            }
+                        });
+                    }
+                    dirty.setEmpty();
+                    return dirty;
+                }
+            }
             if (ref != null && ref.inkable()) {
                 if (penMode == 1 || lassoMode) {
                     return lassoEvent(event);
@@ -1594,6 +1826,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 }
             }
             boolean draw = ref != null && ref.inkable();
+            if (event.actionType == ViwoodsInkAction.DOWN && (menuMode != 0 || pendingSel != null)) {
+                menuMode = 0;
+                pendingSel = null;
+                menuRects.clear();
+                menuKinds.clear();
+            }
             if (event.actionType == ViwoodsInkAction.DOWN) {
                 beginStroke(event, draw);
             } else if (event.actionType == ViwoodsInkAction.MOVE) {

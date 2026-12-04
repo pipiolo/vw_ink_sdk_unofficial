@@ -170,7 +170,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 redrawLocked();
                 drawPendingOverlay();
             }
-            fullRefresh(areaRestore); // igual que el boton Refresco: asi el panel muestra el menu
+            // el lazo acaba de terminar con el lapiz: se repinta dentro de una sesion de tinta,
+            // que es la forma en que el panel muestra algo sin esperar a un toque (como el refresco de zona)
+            refreshArea(new Rect(0, 0, getWidth(), getHeight()));
         }
     };
     private final Runnable longPressRunnable = new Runnable() {
@@ -1037,7 +1039,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
                     lassoDiag = base + "\nselecci\u00f3n lista (men\u00fa junto a la escritura)";
-                    main.post(showMenuRunnable);
+                    main.postDelayed(showMenuRunnable, 150L);
                 }
             } else {
                 dirty.setEmpty();

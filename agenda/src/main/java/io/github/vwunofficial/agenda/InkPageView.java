@@ -1064,7 +1064,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         Hotspot drag = null;
         synchronized (lock) {
             for (Hotspot h : hotspots) {
-                if (h.move == Hotspot.DRAG && h.contains(x, y)) {
+                if (h.move >= Hotspot.DRAG && h.contains(x, y)) {
                     drag = h;
                     break;
                 }
@@ -1074,6 +1074,15 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             return false;
         }
         int steps = Math.round(dy / (TodoLayout.ROW_H * scale));
+        int row = drag.move - Hotspot.DRAG;
+        float upY = y + dy;
+        float listTop = (106f - 12f - Templates.HS) * scale;
+        float listBottom = (106f + TodoLayout.ROW_H * (TodoLayout.ROWS - 1) + 20f - Templates.HS) * scale;
+        if (upY < listTop) {
+            steps = Math.min(steps, -(row + 1)); // soltada por encima de la lista: a la hoja anterior
+        } else if (upY > listBottom) {
+            steps = Math.max(steps, TodoLayout.ROWS - row); // por debajo: a la hoja siguiente
+        }
         if (steps != 0 && listener != null) {
             listener.onMoveTask(drag.taskId, steps);
         }
@@ -1179,7 +1188,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (h == null) {
             return;
         }
-        if (h.move == Hotspot.DRAG) {
+        if (h.move >= Hotspot.DRAG) {
             return; // solo sirve para arrastrar
         }
         if (h.taskId >= 0L && h.move != 0) {

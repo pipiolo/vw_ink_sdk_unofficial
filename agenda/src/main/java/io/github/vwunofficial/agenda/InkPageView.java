@@ -381,7 +381,17 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (ref == null || !ref.inkable()) {
             return Collections.emptyList();
         }
-        return taskStore.forOrigin(ref.key());
+        List<Task> all = taskStore.forOrigin(ref.key());
+        if (!Templates.styleUsesTasks(templates.style())) {
+            return all;
+        }
+        List<Task> out = new ArrayList<>();
+        for (Task t : all) {
+            if (!Templates.bornInList(t, ref)) {
+                out.add(t);
+            }
+        }
+        return out;
     }
 
     private void undoOneLocked() {
@@ -589,6 +599,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         starPaint.setColor(0xFF000000);
         float rad = STAR_D / 2f;
         for (Task t : taskStore.forOrigin(key)) {
+            if (Templates.styleUsesTasks(templates.style()) && Templates.bornInList(t, ref)) {
+                continue; // su estrella va en la fila de la lista
+            }
             float cx = t.ox + t.w + 4f + rad;
             if (cx + rad > pageW - 4f) {
                 cx = t.ox - 4f - rad;
@@ -1030,6 +1043,17 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             redrawLocked();
         }
         return sel;
+    }
+
+    /** Quita trazos concretos de la hoja (la tarea ya vive en su fila de la lista). */
+    void removeStrokes(List<Stroke> rm) {
+        synchronized (lock) {
+            strokes.removeAll(rm);
+            hist.clear();
+            redrawLocked();
+        }
+        scheduleSave();
+        notifyState();
     }
 
     /** Quita la seleccion pendiente y repinta (hilo principal). */

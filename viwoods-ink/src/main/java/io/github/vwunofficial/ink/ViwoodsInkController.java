@@ -24,6 +24,7 @@ public final class ViwoodsInkController {
     private boolean running;
     private boolean displayOnly;
     private boolean strokeActive;
+    private volatile boolean flushRequested;
     private int batchedRects;
     private ViwoodsInkRenderResult lastRenderResult;
 
@@ -212,6 +213,14 @@ public final class ViwoodsInkController {
         return enote.onWritingEnd();
     }
 
+    /**
+     * Pide que el rectangulo sucio del evento de lapiz que se esta procesando se envie al panel
+     * ya, sin esperar al siguiente del lote. Valido solo hasta el final de ese evento.
+     */
+    public void requestFlush() {
+        flushRequested = true;
+    }
+
     public boolean setDisplayMode(ViwoodsEinkMode mode) {
         if (mode == null) {
             return false;
@@ -372,9 +381,12 @@ public final class ViwoodsInkController {
             notifyStrokeStart(event);
         }
 
+        flushRequested = false;
         Rect dirty = renderer.onInkEvent(event);
         if (dirty != null && !dirty.isEmpty()) {
-            Rect renderedLocalDirty = renderDirty(dirty, event.isUpOrCancel());
+            boolean flushNow = event.isUpOrCancel() || flushRequested;
+            flushRequested = false;
+            Rect renderedLocalDirty = renderDirty(dirty, flushNow);
             if (config.invalidateView) {
                 view.invalidate(renderedLocalDirty);
             }

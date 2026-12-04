@@ -1039,7 +1039,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
                     lassoDiag = base + "\nselecci\u00f3n lista (men\u00fa junto a la escritura)";
-                    main.postDelayed(showMenuRunnable, 150L);
+                    // se pinta ya, en este mismo evento del lapiz: asi el sistema de tinta lo muestra
+                    // sin esperar a otro toque (la curva del lazo desaparece y sale el menu)
+                    menuMode = 1;
+                    redrawLocked();
+                    drawPendingOverlay();
+                    dirty.set(0, 0, getWidth(), getHeight());
                 }
             } else {
                 dirty.setEmpty();

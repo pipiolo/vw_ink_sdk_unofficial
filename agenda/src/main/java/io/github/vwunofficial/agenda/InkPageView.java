@@ -1271,6 +1271,16 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (lassoActive && lasso != null) {
                 final StrokeBuilder b = lasso;
                 b.add(e.x, e.y, e.pressure);
+                if (b.extent() <= tapSlop && pendingSel == null && !uiHit(b.firstX(), b.firstY())) {
+                    // un toque suelto con el lapiz en modo lazo no es un lazo: se descarta sin avisar
+                    lassoActive = false;
+                    lasso = null;
+                    lassoDiag = "ultimo toque con el lapiz en modo lazo: " + lassoPts + " puntos, descartado";
+                    redrawLocked();
+                    dirty.set(Math.max(0, (int) b.firstX() - 24), Math.max(0, (int) b.firstY() - 24),
+                            Math.min(getWidth(), (int) b.firstX() + 24), Math.min(getHeight(), (int) b.firstY() + 24));
+                    return dirty;
+                }
                 if (b.extent() <= tapSlop && (pendingSel != null || uiHit(b.firstX(), b.firstY()))) {
                     // un toque con el lapiz sobre los botones de la seleccion
                     final float tx = b.firstX();

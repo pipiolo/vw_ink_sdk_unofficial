@@ -1,911 +1,1570 @@
 package io.github.vwunofficial.agenda;
 
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
-import android.content.SharedPreferences;
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.os.Bundle;
-import android.view.Gravity;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
-import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import android.widget.Toast;
 
 import java.time.LocalDate;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
+import io.github.vwunofficial.ink.ViwoodsBitmapProvider;
+import io.github.vwunofficial.ink.ViwoodsInkAction;
+import io.github.vwunofficial.ink.ViwoodsInkConfig;
 import io.github.vwunofficial.ink.ViwoodsEinkMode;
+import io.github.vwunofficial.ink.ViwoodsInkController;
+import io.github.vwunofficial.ink.ViwoodsInkRenderResult;
+import io.github.vwunofficial.ink.ViwoodsInkEvent;
+import io.github.vwunofficial.ink.ViwoodsInkLogger;
+import io.github.vwunofficial.ink.ViwoodsInkRenderer;
 
-public final class MainActivity extends Activity
-        implements InkPageView.Listener {
-    private PageStore store;
-    private InkPageView inkView;
-    private LinearLayout sheetBar;
-    private TextView sheetLabel;
-    private IconButton prevSheet;
-    private IconButton nextSheet;
-    private IconButton undoButton;
-    private IconButton clearButton;
-    private LinearLayout menuBar;
-    private LinearLayout settingsRow;
-    private IconButton autoButton;
-    private IconButton modeButton;
-    private IconButton lassoButton;
-    private IconButton penButton;
-    private IconButton hlButton;
-    private int barPx;
-    private int templateStyle;
-    private LinearLayout levelBar;
-    private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
-    private int cellPx;
-    private static final int[] PEN_ORDER = {2, 0, 3, 1, 4};
-    private static final int[] HL_ORDER = {3, 0, 1, 2, 4};
+/**
+ * Superficie unica de la agenda: muestra cualquier hoja (ano, mes, semana, dia, notas, To Do)
+ * con su plantilla y la tinta encima. Usa la misma tuberia de tinta rapida del ejemplo del SDK
+ * (callbacks directos, lote 2, margen 24 px).
+ *
+ * Los toques cortos sobre una zona de vinculo (con el dedo o con el lapiz) navegan o marcan
+ * casillas; los trazos normales escriben. Los trazos se guardan en unidades de pagina.
+ *
+ * Los callbacks de tinta llegan en el hilo de ENote: todo lo que toca el bitmap o los trazos va
+ * dentro de synchronized (lock). El resto (guardado, UI) corre en el hilo principal.
+ */
+final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsInkRenderer {
+    interface Listener {
+        /** Cambio de contenido o de hoja: hay que refrescar los controles. */
+        void onPageStateChanged();
+
+        /** Se ha tocado un vinculo o hay que volver a otra hoja. */
+        void onNavigate(PageRef target);
+
+        /** El lazo ha terminado: trazos seleccionados (lista vacia si no hay ninguno). */
+        void onLassoSelected(List<Stroke> selected);
+
+        /** Se ha tocado la casilla de una tarea del To Do. */
+        void onCompleteTask(long taskId);
+
+        /** Reabre una tarea completada (desde la hoja de completadas). */
+        void onReopenTask(long taskId);
+    }
+
+    private static final int DIRTY_PAD_PX = 24;
+    private static final long SAVE_DELAY_MS = 1500L;
+
+    private final Object lock = new Object();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final PageStore store;
+    private final TaskStore taskStore;
+    private final Templates templates = new Templates();
+
+    /** Cambia el estilo de las hojas de dia y semana y repinta (la escritura no se toca). */
+    void setTemplateStyle(int style) {
+        templates.setStyle(style);
+        if (ref != null) {
+            reload();
+        }
+    }
+    private final float tapSlop;
+    private final float swipeMin;
+    private final Paint bitmapPaint = new Paint(Paint.DITHER_FLAG);
+    private final Paint penPaint = StrokeRenderer.newPenPaint();
+    private final Paint lassoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Rect dirty = new Rect();
+    private final Rect fullRect = new Rect();
+
+    private final ViwoodsInkController controller;
+    private Bitmap bitmap;
+
+    /** Hoja sin tinta (plantilla y marcas): permite repintar solo la zona que se borra. */
+    private Bitmap baseBmp;
+    private Canvas baseCanvas;
+    private boolean baseValid;
+    /** Zona borrada durante el gesto del borrador, para refrescarla al levantar el lapiz. */
+    private final Rect eraseUnion = new Rect();
+    private boolean eraseHas;
+    /** Copia de la hoja al empezar un resaltado: cada tramo se repinta sobre ella sin solapes. */
+    private Bitmap hlBase;
+    private Canvas hlBaseCanvas;
+    private boolean hlLive;
+    private final Path hlPath = new Path();
+    private final Rect hlRect = new Rect();
+    private Canvas bitmapCanvas;
+    private float scale = 1f;
+    private float offX = 0f;
+    private int leftInset = 0;
+    private float pageW = StrokeRenderer.PAGE_W;
+
+    private PageRef ref;
+    private LocalDate navCtx = LocalDate.now();
+    private int lastTodo = 1;
+    private List<Stroke> strokes = new ArrayList<>();
+    // historial para deshacer: {Stroke} = trazo anadido; {List<Stroke>, List<Integer>} = trazos borrados
+    private final ArrayList<Object[]> hist = new ArrayList<>();
+    private long checks;
+    private Set<LocalDate> inkDays = Collections.emptySet();
+    private List<Hotspot> hotspots = new ArrayList<>();
+    private boolean persisted;
+    private boolean saveScheduled;
+    private Listener listener;
+
+    // estado del trazo en curso (hilo de tinta, bajo lock)
+    private StrokeBuilder current;
+    private boolean strokeActive;
+    private boolean lassoMode;
+    private boolean lassoActive;
+    private StrokeBuilder lasso;
+    private Task[] todoTasks;
+    // lapiz: 0 escribir, 1 lazo, 3 resaltar (se fija al empezar cada trazo)
+    private int penMode;
+    private int sideAction = 1;
+    // herramienta elegida en el menu (0 boli, 3 resaltador) y espesores (0 normal, 1 grueso, 2 fino)
+    private boolean skipEmpty;
     private int toolMode;
     private int penLevel;
     private int hlLevel;
-    private boolean eraserOn = true;
-    private IconButton eraserButton;
-    private IconButton skipButton;
-    private boolean skipEmpty;
-    private IconButton taskButton;
-    private IconButton okButton;
-    private IconButton cancelButton;
-    private boolean taskMode;
-    private TaskStore taskStore;
-    private boolean lassoOn;
-
-    // refresco completo (experimental): cada cuantos cambios de pagina, y modo al que se vuelve
-    private static final int[] AUTO_STEPS = {0, 5, 3, 1};
-    private SharedPreferences prefs;
-    private int autoEvery;
-    private int sideAction = 1;
-    private IconButton sideButton;
-    private ViwoodsEinkMode restoreMode = ViwoodsEinkMode.FAST;
-    private int pageChanges;
-    private PageRef shown;
-
-    private PageRef current = PageRef.day(LocalDate.now());
-    private LocalDate ctxDate = LocalDate.now();
-    private int lastTodo = 1;
-    private boolean resumed;
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        store = new PageStore(getFilesDir());
-        taskStore = new TaskStore(getFilesDir());
-        prefs = getPreferences(MODE_PRIVATE);
-        autoEvery = prefs.getInt("autoEvery", 0);
-        sideAction = prefs.getInt("sideAction", 1);
-        toolMode = prefs.getInt("toolMode", 0) == 3 ? 3 : 0;
-        penLevel = prefs.getInt("penLevel", 0);
-        hlLevel = prefs.getInt("hlLevel", 0);
-        eraserOn = prefs.getBoolean("eraserOn", true);
-        skipEmpty = prefs.getBoolean("skipEmpty", false);
-        if (sideAction == 2 || sideAction < 0 || sideAction > 3) {
-            sideAction = 1;
+    private boolean eraserEnabled = true;
+    private float lassoDist;
+    private List<Stroke> pendingSel;
+    private static final long PENDING_DELAY_MS = 200L;
+    // medidas del ultimo lazo (para el cuadro de diagnostico)
+    private int lassoPts;
+    private long lassoLastNs;
+    private long lassoMaxGapMs;
+    private long lassoUpNs;
+    private ViwoodsEinkMode areaRestore = ViwoodsEinkMode.FAST;
+    private volatile String refreshDiag = "";
+    private volatile String lassoDiag = "ning\u00fan lazo todav\u00eda";
+    private Runnable showPendingRunnable = new Runnable() {
+        @Override
+        public void run() {
         }
-        restoreMode = "GL16".equals(prefs.getString("restoreMode", "FAST"))
-                ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
+    };
+    private final RectF pendOk = new RectF();
+    private final RectF pendCancel = new RectF();
+    private final Paint ovFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ovLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ovText = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private volatile boolean sideHeld;
+    private volatile boolean keyHeld;
+    private volatile String sysDiag = "ning\u00fan evento";
+    private volatile String keyDiag = "ninguna tecla";
+    private volatile String penDiag = "Sin datos: toca la hoja con el l\u00e1piz";
+    private float lastX;
+    private float lastY;
 
-        final float d = getResources().getDisplayMetrics().density;
-        final int cell = (int) (40 * d);
-        cellPx = cell;
+    // toque con el dedo
+    private float downX;
+    private float downY;
 
-        // La hoja ocupa toda la pantalla; el menu y el tirador flotan encima.
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.WHITE);
+    private final Runnable saveRunnable = new Runnable() {
+        @Override
+        public void run() {
+            saveScheduled = false;
+            saveNow();
+        }
+    };
 
-        inkView = new InkPageView(this, store, taskStore);
-        inkView.setListener(this);
-        templateStyle = prefs.getInt("templateStyle", 0);
-        inkView.setTemplateStyle(templateStyle);
-        inkView.setSideAction(sideAction);
-        inkView.setRestoreMode(restoreMode);
-        inkView.setLeftInset(0);
-        // La hoja ocupa todo lo que deja la barra superior.
-        barPx = cell;
-        FrameLayout.LayoutParams inkLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        inkLp.topMargin = barPx;
-        root.addView(inkView, inkLp);
+    private final Runnable strokeCommitted = new Runnable() {
+        @Override
+        public void run() {
+            contentChanged();
+            // El marco que compone Android debe incluir lo escrito: si no, un refresco del
+            // sistema puede mostrar la hoja sin la escritura. Se hace con retardo, ya sin escribir.
+            main.removeCallbacks(syncViewRunnable);
+            main.postDelayed(syncViewRunnable, 600L);
+        }
+    };
 
-        // Menu superior de iconos (se muestra/oculta con el tirador de la izquierda).
-        menuBar = new LinearLayout(this);
-        menuBar.setOrientation(LinearLayout.HORIZONTAL);
-        menuBar.setBackground(barBackground());
-        menuBar.setGravity(Gravity.CENTER_VERTICAL);
+    private final Runnable syncViewRunnable = new Runnable() {
+        @Override
+        public void run() {
+            invalidate();
+        }
+    };
 
-        menuBar.addView(icon(IconButton.TODAY, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                LocalDate today = LocalDate.now();
-                ctxDate = today;
-                show(PageRef.day(today));
-            }
-        }), barParams(cell));
+    // refresco completo: tras repintar en modo GC se vuelve al modo de escritura
+    private static final long RESTORE_DELAY_MS = 900L;
+    private ViwoodsEinkMode pendingRestore;
 
-        menuBar.addView(separator(), sepParams());
-        sheetBar = new LinearLayout(this);
-        sheetBar.setOrientation(LinearLayout.HORIZONTAL);
-        sheetBar.setGravity(Gravity.CENTER_VERTICAL);
-        prevSheet = icon(IconButton.PREV, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                PageRef p = current.prevSheet();
-                if (p != null) {
-                    show(p);
-                }
-            }
-        });
-        sheetBar.addView(prevSheet, new LinearLayout.LayoutParams(0, cell, 1f));
-        sheetLabel = new TextView(this);
-        sheetLabel.setTextColor(Color.BLACK);
-        sheetLabel.setTextSize(12f);
-        sheetLabel.setGravity(Gravity.CENTER);
-        sheetBar.addView(sheetLabel, new LinearLayout.LayoutParams(0, cell, 1f));
-        nextSheet = icon(IconButton.NEXT, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                PageRef n = current.nextSheet();
-                if (n != null) {
-                    show(n);
-                }
-            }
-        });
-        sheetBar.addView(nextSheet, new LinearLayout.LayoutParams(0, cell, 1f));
-        menuBar.addView(sheetBar, new LinearLayout.LayoutParams(0, cell, 3f));
+    private final Runnable restoreRunnable = new Runnable() {
+        @Override
+        public void run() {
+            restoreModeNow();
+        }
+    };
 
-        menuBar.addView(separator(), sepParams());
-        undoButton = icon(IconButton.UNDO, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                inkView.undo();
+    private final Runnable startRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (controller.isRunning()) {
+                return;
             }
-        });
-        menuBar.addView(undoButton, barParams(cell));
-        menuBar.addView(separator(), sepParams());
-        penButton = icon(IconButton.PEN, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!lassoOn && toolMode == 0) {
-                    toggleLevels(false, penButton); // ya seleccionado: elegir espesor
-                    return;
-                }
-                hideLevels();
-                toolMode = 0;
-                applyTool();
-                setLasso(false, false);
+            if (getWidth() == 0 || getVisibility() != VISIBLE) {
+                postDelayed(this, 50);
+                return;
             }
-        });
-        menuBar.addView(penButton, barParams(cell));
-        hlButton = icon(IconButton.HIGHLIGHT, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!lassoOn && toolMode == 3) {
-                    toggleLevels(true, hlButton);
-                    return;
-                }
-                hideLevels();
-                toolMode = 3;
-                applyTool();
-                setLasso(false, false);
-            }
-        });
-        menuBar.addView(hlButton, barParams(cell));
-        lassoButton = icon(IconButton.LASSO, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setLasso(!(lassoOn && !taskMode), false);
-            }
-        });
-        menuBar.addView(lassoButton, barParams(cell));
-        menuBar.addView(separator(), sepParams());
-        taskButton = icon(IconButton.TASK, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (inkView.hasPending()) {
-                    createTaskFromLasso(); // ya hay un lazo hecho: se usa directamente
-                } else {
-                    setLasso(!(lassoOn && taskMode), true);
-                }
-            }
-        });
-        menuBar.addView(taskButton, barParams(cell));
-        okButton = icon(IconButton.CHECK, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                createTaskFromLasso();
-            }
-        });
-        okButton.setVisibility(View.GONE);
-        menuBar.addView(okButton, barParams(cell));
-        cancelButton = icon(IconButton.CROSS, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                cancelLasso();
-            }
-        });
-        cancelButton.setVisibility(View.GONE);
-        menuBar.addView(cancelButton, barParams(cell));
-        menuBar.addView(separator(), sepParams());
-        menuBar.addView(icon(IconButton.REFRESH, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                inkView.fullRefresh(restoreMode);
-            }
-        }), barParams(cell));
-        menuBar.addView(icon(IconButton.SETTINGS, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                settingsRow.setVisibility(settingsRow.getVisibility() == View.VISIBLE
-                        ? View.GONE : View.VISIBLE);
-            }
-        }), barParams(cell));
-        clearButton = icon(IconButton.TRASH, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                confirmClear();
-            }
-        });
-        menuBar.addView(clearButton, barParams(cell));
-        FrameLayout.LayoutParams menuLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, cell, Gravity.TOP | Gravity.START);
-        root.addView(menuBar, menuLp);
-        View barLine = new View(this);
-        barLine.setBackgroundColor(Color.BLACK);
-        FrameLayout.LayoutParams lineLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, Math.max(2, (int) (1.5f * d)),
-                Gravity.TOP | Gravity.START);
-        lineLp.topMargin = cell - lineLp.height;
-        root.addView(barLine, lineLp);
+            controller.startWithResult();
+        }
+    };
 
-        // Ajustes (refresco automatico, modo de vuelta y boton lateral del lapiz).
-        settingsRow = new LinearLayout(this);
-        settingsRow.setOrientation(LinearLayout.HORIZONTAL);
-        settingsRow.setBackground(panel());
-        settingsRow.setGravity(Gravity.CENTER_VERTICAL);
-        settingsRow.setPadding(8, 6, 8, 6);
-        autoButton = icon(IconButton.S_AUTO, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int i = 0;
-                for (int k = 0; k < AUTO_STEPS.length; k++) {
-                    if (AUTO_STEPS[k] == autoEvery) {
-                        i = k;
+    InkPageView(Context context, PageStore store, TaskStore taskStore) {
+        super(context);
+        this.store = store;
+        this.taskStore = taskStore;
+        tapSlop = 10f * getResources().getDisplayMetrics().density;
+        swipeMin = 80f * getResources().getDisplayMetrics().density;
+        setBackgroundColor(Color.WHITE);
+        lassoPaint.setColor(Color.rgb(60, 60, 60));
+        lassoPaint.setStyle(Paint.Style.STROKE);
+        lassoPaint.setStrokeWidth(4f);
+        lassoPaint.setStrokeCap(Paint.Cap.ROUND);
+        lassoPaint.setStrokeJoin(Paint.Join.ROUND);
+        controller = new ViwoodsInkController(
+                this,
+                this,
+                this,
+                ViwoodsInkConfig.builder()
+                        .renderBatchSize(2)
+                        .dirtyRectPaddingPx(DIRTY_PAD_PX)
+                        .directInputCallbacks(true)
+                        .invalidateView(false)
+                        .build(),
+                new ViwoodsInkLogger() {
+                    @Override
+                    public void log(String message) {
+                        android.util.Log.i("AgendaInk", message);
                     }
-                }
-                autoEvery = AUTO_STEPS[(i + 1) % AUTO_STEPS.length];
-                prefs.edit().putInt("autoEvery", autoEvery).apply();
-                pageChanges = 0;
-                updateRefreshButtons();
-            }
-        });
-        settingsRow.addView(autoButton, cellParams());
-        modeButton = icon(IconButton.S_MODE, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                restoreMode = restoreMode == ViwoodsEinkMode.FAST
-                        ? ViwoodsEinkMode.GL16 : ViwoodsEinkMode.FAST;
-                prefs.edit().putString("restoreMode", restoreMode.name()).apply();
-                inkView.setRestoreMode(restoreMode);
-                updateRefreshButtons();
-            }
-        });
-        settingsRow.addView(modeButton, cellParams());
-        sideButton = icon(IconButton.S_SIDE, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sideAction = sideAction == 0 ? 1 : sideAction == 1 ? 3 : 0;
-                prefs.edit().putInt("sideAction", sideAction).apply();
-                inkView.setSideAction(sideAction);
-                updateSideButton();
-            }
-        });
-        sideButton.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                inkView.stopInk();
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Último evento del lápiz")
-                        .setMessage(inkView.penDiagnostics())
-                        .setPositiveButton("Cerrar", null)
-                        .setOnDismissListener(new DialogInterface.OnDismissListener() {
-                            @Override
-                            public void onDismiss(DialogInterface dlg) {
-                                if (resumed) {
-                                    inkView.startInk();
-                                }
-                            }
-                        })
-                        .show();
-                return true;
-            }
-        });
-        settingsRow.addView(sideButton, cellParams());
-        eraserButton = icon(IconButton.S_ERASER, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                eraserOn = !eraserOn;
-                applyTool();
-            }
-        });
-        settingsRow.addView(eraserButton, cellParams());
-        skipButton = icon(IconButton.S_SKIP, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                skipEmpty = !skipEmpty;
-                applyTool();
-            }
-        });
-        settingsRow.addView(skipButton, cellParams());
-        IconButton templButton = icon(IconButton.S_TEMPL, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showTemplateDialog();
-            }
-        });
-        templButton.setCaption("Plantillas");
-        settingsRow.addView(templButton, cellParams());
-        settingsRow.setVisibility(View.GONE);
-        FrameLayout.LayoutParams setLp = new FrameLayout.LayoutParams(
-                (int) (660 * d), FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.START);
-        setLp.leftMargin = 0;
-        setLp.topMargin = cell;
-        root.addView(settingsRow, setLp);
-
-        // Selector de espesores (sale a la derecha del boli o del resaltador).
-        levelBar = new LinearLayout(this);
-        levelBar.setOrientation(LinearLayout.HORIZONTAL);
-        levelBar.setBackground(panel());
-        levelBar.setVisibility(View.GONE);
-        root.addView(levelBar, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
-
-        updateRefreshButtons();
-        updateSideButton();
-        applyTool();
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            android.view.WindowManager.LayoutParams wlp = getWindow().getAttributes();
-            wlp.layoutInDisplayCutoutMode =
-                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            getWindow().setAttributes(wlp);
-        }
-        setContentView(root);
-        hideSystemUi();
+                });
     }
 
-    /** Pantalla completa: sin barra de estado ni de navegacion (vuelven a ocultarse solas). */
-    private void hideSystemUi() {
-        View decor = getWindow().getDecorView();
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsetsController c = decor.getWindowInsetsController();
-            if (c != null) {
-                c.setSystemBarsBehavior(
-                        android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                c.hide(android.view.WindowInsets.Type.systemBars());
-            }
-        }
-        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    void setListener(Listener l) {
+        listener = l;
     }
 
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
-            hideSystemUi();
+    // ------------------------------------------------------------------ ciclo de vida de la tinta
+
+    void startInk() {
+        removeCallbacks(startRunnable);
+        post(startRunnable);
+    }
+
+    void stopInk() {
+        removeCallbacks(startRunnable);
+        restoreModeNow();
+        if (controller.isRunning()) {
+            controller.stop();
         }
     }
 
-    @Override
-    public boolean dispatchKeyEvent(android.view.KeyEvent ev) {
-        int code = ev.getKeyCode();
-        if (ev.getAction() == android.view.KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) {
-            inkView.noteKey(code, true);
-        } else if (ev.getAction() == android.view.KeyEvent.ACTION_UP) {
-            inkView.noteKey(code, false);
+    // ------------------------------------------------------------------ refresco completo
+
+    /**
+     * Refresco profundo de pantalla: pasa al modo GC, repinta toda la hoja y, pasado un momento,
+     * vuelve a {@code restore} (el modo en el que se escribe). Si la tinta no esta activa solo
+     * invalida la vista.
+     */
+    void fullRefresh(ViwoodsEinkMode restore) {
+        if (!controller.isRunning() || getWidth() == 0) {
+            invalidate();
+            return;
         }
-        if (code >= 308 && code <= 310) {
+        removeCallbacks(restoreRunnable);
+        pendingRestore = restore;
+        controller.setDisplayMode(ViwoodsEinkMode.GC);
+        fullRect.set(0, 0, getWidth(), getHeight());
+        controller.renderNow(fullRect);
+        invalidate();
+        postDelayed(restoreRunnable, RESTORE_DELAY_MS);
+    }
+
+    private void restoreModeNow() {
+        removeCallbacks(restoreRunnable);
+        ViwoodsEinkMode m = pendingRestore;
+        pendingRestore = null;
+        if (m != null && controller.isRunning()) {
+            controller.setDisplayMode(m);
+        }
+    }
+
+    // ------------------------------------------------------------------ hojas
+
+    PageRef pageRef() {
+        return ref;
+    }
+
+    int strokeCount() {
+        synchronized (lock) {
+            return strokes.size();
+        }
+    }
+
+    boolean hasContent() {
+        synchronized (lock) {
+            return !strokes.isEmpty() || checks != 0L;
+        }
+    }
+
+    /** Muestra una hoja. ctx y lastTodo fijan a donde llevan los vinculos de la cabecera. */
+    void setPage(PageRef page, LocalDate ctx, int lastTodoPage) {
+        flushSave();
+        ref = page;
+        navCtx = ctx;
+        lastTodo = lastTodoPage;
+        reload();
+    }
+
+    private volatile long lastActivityMs;
+
+    /**
+     * Repinta la hoja (para actualizar las marcas de "hoy" y "ahora") solo si nadie esta
+     * escribiendo ni tocando; devuelve false si no se pudo porque hay actividad reciente.
+     */
+    boolean redrawIfIdle() {
+        if (bitmapCanvas == null || ref == null) {
             return true;
         }
-        return super.dispatchKeyEvent(ev);
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        hideSystemUi();
-        resumed = true;
-        show(current);
-        scheduleClockTick();
-    }
-
-    /** Cada media hora en punto (:00 y :30) se actualizan las marcas de "hoy" y "ahora". */
-    private final Runnable clockTick = new Runnable() {
-        @Override
-        public void run() {
-            if (!resumed) {
-                return;
-            }
-            boolean needed = current.kind == PageRef.Kind.DAY || current.kind == PageRef.Kind.WEEK;
-            if (needed && !inkView.redrawIfIdle()) {
-                menuBar.postDelayed(this, 60000L);  // hay actividad: se reintenta en un minuto
-                return;
-            }
-            scheduleClockTick();
+        if (System.currentTimeMillis() - lastActivityMs < 20000L) {
+            return false;
         }
-    };
-
-    private void scheduleClockTick() {
-        menuBar.removeCallbacks(clockTick);
-        long now = System.currentTimeMillis();
-        long half = 30L * 60L * 1000L;
-        long next = (now / half + 1L) * half;  // proxima media hora en punto
-        menuBar.postDelayed(clockTick, next - now + 2000L);
+        synchronized (lock) {
+            redrawLocked();
+        }
+        pushFullRefresh();
+        return true;
     }
 
-    @Override
-    protected void onPause() {
-        resumed = false;
-        menuBar.removeCallbacks(clockTick);
-        inkView.flushSave();
-        inkView.stopInk();
-        super.onPause();
+    void flushSave() {
+        if (saveScheduled) {
+            main.removeCallbacks(saveRunnable);
+            saveScheduled = false;
+            saveNow();
+        }
     }
 
-    // ------------------------------------------------------------------ navegacion
-
-    @Override
-    public void onNavigate(PageRef target) {
-        show(target);
+    /** Deshace la ultima accion (escribir o borrar). Sin historial, quita el ultimo trazo. */
+    @SuppressWarnings("unchecked")
+    /** La escritura de una tarea (la que tiene estrella o casilla) no se puede borrar. */
+    private static boolean isProtected(Stroke s, List<Task> tasks) {
+        if (tasks.isEmpty() || s.count == 0) {
+            return false;
+        }
+        float minX = Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        for (int i = 0; i < s.count; i++) {
+            minX = Math.min(minX, s.pts[i * 3]);
+            maxX = Math.max(maxX, s.pts[i * 3]);
+            minY = Math.min(minY, s.pts[i * 3 + 1]);
+            maxY = Math.max(maxY, s.pts[i * 3 + 1]);
+        }
+        for (Task t : tasks) {
+            if (minX >= t.ox - 2f && maxX <= t.ox + t.w + 2f
+                    && minY >= t.oy - 2f && maxY <= t.oy + t.h + 2f) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    @Override
-    public void onPageStateChanged() {
-        updateBar();
+    private List<Task> protectedTasks() {
+        if (ref == null || !ref.inkable()) {
+            return Collections.emptyList();
+        }
+        List<Task> all = taskStore.forOrigin(ref.key());
+        if (!Templates.styleUsesTasks(templates.style())) {
+            return all;
+        }
+        List<Task> out = new ArrayList<>();
+        for (Task t : all) {
+            if (!Templates.bornInList(t, ref)) {
+                out.add(t);
+            }
+        }
+        return out;
     }
 
-    private void show(PageRef page) {
-        current = page;
-        switch (page.kind) {
-            case WEEK:
-                ctxDate = page.date.plusDays(3); // el jueves decide a que mes pertenece
-                break;
-            case YEAR:
-                if (ctxDate.getYear() != page.date.getYear()) {
-                    ctxDate = page.date;
+    private void undoOneLocked() {
+        List<Task> pt = protectedTasks();
+        if (hist.isEmpty()) {
+            for (int i = strokes.size() - 1; i >= 0; i--) {
+                if (!isProtected(strokes.get(i), pt)) {
+                    strokes.remove(i);
+                    return;
                 }
-                break;
-            case TODO:
-                lastTodo = page.n;
-                break;
-            case DONE:
-                break;
+            }
+            return;
+        }
+        Object[] h = hist.remove(hist.size() - 1);
+        if (h.length == 1) {
+            if (!isProtected((Stroke) h[0], pt)) {
+                strokes.remove((Stroke) h[0]);
+            }
+        } else {
+            ArrayList<Stroke> rs = (ArrayList<Stroke>) h[0];
+            ArrayList<Integer> ri = (ArrayList<Integer>) h[1];
+            for (int i = rs.size() - 1; i >= 0; i--) { // indices de menor a mayor
+                strokes.add(Math.min(ri.get(i), strokes.size()), rs.get(i));
+            }
+        }
+    }
+
+    boolean canUndo() {
+        synchronized (lock) {
+            return !strokes.isEmpty() || !hist.isEmpty();
+        }
+    }
+
+    void undo() {
+        boolean nowEmpty;
+        synchronized (lock) {
+            if (strokes.isEmpty() && hist.isEmpty()) {
+                return;
+            }
+            undoOneLocked();
+            redrawLocked();
+            nowEmpty = strokes.isEmpty() && checks == 0L;
+        }
+        if (nowEmpty) {
+            dropEmptyPage();
+        } else {
+            scheduleSave();
+            pushFullRefresh();
+            notifyState();
+        }
+    }
+
+    /** Borra la tinta y las casillas de la hoja. */
+    void clearPage() {
+        boolean keep;
+        synchronized (lock) {
+            List<Task> pt = protectedTasks();
+            for (int i = strokes.size() - 1; i >= 0; i--) {
+                if (!isProtected(strokes.get(i), pt)) {
+                    strokes.remove(i);
+                }
+            }
+            hist.clear();
+            checks = 0L;
+            current = null;
+            strokeActive = false;
+            redrawLocked();
+            keep = !strokes.isEmpty();
+        }
+        if (keep) {
+            // quedan las tareas escritas en la hoja: no se borran
+            scheduleSave();
+            pushFullRefresh();
+            notifyState();
+        } else {
+            dropEmptyPage();
+        }
+    }
+
+    /** La hoja se ha quedado sin contenido: se borra del almacen y se muestra lo que haya. */
+    private void dropEmptyPage() {
+        main.removeCallbacks(saveRunnable);
+        saveScheduled = false;
+        if (ref == null) {
+            return;
+        }
+        if (persisted) {
+            if (ref.isSequence()) {
+                store.seqDelete(ref.seqPrefix(), ref.n);
+            } else {
+                store.delete(ref.key());
+            }
+            persisted = false;
+        }
+        if (ref.isSequence() && !store.exists(ref.key())) {
+            PageRef back = ref.prevSheet();
+            if (back != null && listener != null) {
+                listener.onNavigate(back);
+                return;
+            }
+        }
+        reload();
+    }
+
+    private void reload() {
+        if (bitmap == null || ref == null) {
+            return;
+        }
+        PageData pd = store.load(ref.key());
+        boolean listTasks = (ref.kind == PageRef.Kind.DAY || ref.kind == PageRef.Kind.WEEK)
+                && Templates.styleUsesTasks(templates.style());
+        todoTasks = ref.kind == PageRef.Kind.TODO
+                ? TodoLayout.assign(ref.n, taskStore.pending(), occupancy())
+                : ref.kind == PageRef.Kind.DONE ? taskStore.doneSheet(ref.n)
+                : listTasks ? taskStore.pending().toArray(new Task[0]) : null;
+        inkDays = (ref.kind == PageRef.Kind.YEAR || ref.kind == PageRef.Kind.MONTH)
+                ? store.daysWithInk() : Collections.<LocalDate>emptySet();
+        synchronized (lock) {
+            strokes = pd != null ? new ArrayList<>(pd.strokes) : new ArrayList<Stroke>();
+            hist.clear();
+            checks = pd != null ? pd.checks : 0L;
+            current = null;
+            strokeActive = false;
+            pendingSel = null;
+            main.removeCallbacks(showPendingRunnable);
+            redrawLocked();
+        }
+        persisted = pd != null;
+        pushFullRefresh();
+        notifyState();
+    }
+
+    private void pushFullRefresh() {
+        fullRect.set(0, 0, getWidth(), getHeight());
+        if (controller.isRunning() && !fullRect.isEmpty()) {
+            controller.renderNow(fullRect);
+        }
+        invalidate();
+    }
+
+    private void notifyState() {
+        if (listener != null) {
+            listener.onPageStateChanged();
+        }
+    }
+
+    // ------------------------------------------------------------------ guardado
+
+    /** Hay contenido nuevo: la primera vez se guarda al instante, despues con retardo. */
+    private void contentChanged() {
+        if (!persisted) {
+            saveNow();
+            notifyState();
+        } else {
+            scheduleSave();
+        }
+    }
+
+    private void scheduleSave() {
+        saveScheduled = true;
+        main.removeCallbacks(saveRunnable);
+        main.postDelayed(saveRunnable, SAVE_DELAY_MS);
+    }
+
+    private void saveNow() {
+        main.removeCallbacks(saveRunnable);
+        saveScheduled = false;
+        if (ref == null || !ref.inkable() || getWidth() == 0) {
+            return;
+        }
+        List<Stroke> snapshot;
+        long c;
+        synchronized (lock) {
+            snapshot = new ArrayList<>(strokes);
+            c = checks;
+        }
+        if (snapshot.isEmpty() && c == 0L) {
+            if (persisted) {
+                if (ref.isSequence()) {
+                    store.seqDelete(ref.seqPrefix(), ref.n);
+                } else {
+                    store.delete(ref.key());
+                }
+                persisted = false;
+            }
+        } else if (store.save(ref.key(), new PageData(snapshot, c))) {
+            persisted = true;
+        }
+    }
+
+    // ------------------------------------------------------------------ dibujo
+
+    private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path starPath = new android.graphics.Path();
+    /** Diametro de la estrella: 80 % de la separacion de lineas (28,05 unidades). */
+    private static final float STAR_D = 0.8f * 30.855f;
+
+    /** Estrella (pendiente) o check (hecha) junto a la escritura de cada tarea nacida en esta hoja. */
+    private void drawTaskMarksLocked() {
+        if (ref == null || !ref.inkable() || bitmapCanvas == null) {
+            return;
+        }
+        String key = ref.key();
+        starPaint.setStyle(Paint.Style.FILL);
+        starPaint.setColor(0xFF000000);
+        float rad = STAR_D / 2f;
+        for (Task t : taskStore.forOrigin(key)) {
+            if (Templates.styleUsesTasks(templates.style()) && Templates.bornInList(t, ref)) {
+                continue; // su estrella va en la fila de la lista
+            }
+            float cx = t.ox + t.w + 4f + rad;
+            if (cx + rad > pageW - 4f) {
+                cx = t.ox - 4f - rad;
+            }
+            float cy = t.oy + t.h / 2f;
+            if (t.done) {
+                // tarea hecha: casilla con un check dentro, en lugar de la estrella
+                float half = rad * 0.95f;
+                starPaint.setStyle(Paint.Style.STROKE);
+                starPaint.setStrokeCap(Paint.Cap.ROUND);
+                starPaint.setStrokeJoin(Paint.Join.ROUND);
+                starPaint.setStrokeWidth(2f);
+                bitmapCanvas.drawRect(Math.round((cx - half) * scale + offX) + 0f,
+                        Math.round((cy - half) * scale) + 0f,
+                        Math.round((cx + half) * scale + offX) + 0f,
+                        Math.round((cy + half) * scale) + 0f, starPaint);
+                starPaint.setStrokeWidth(3f);
+                starPath.reset();
+                starPath.moveTo((cx - half * 0.55f) * scale + offX, (cy + half * 0.05f) * scale);
+                starPath.lineTo((cx - half * 0.1f) * scale + offX, (cy + half * 0.55f) * scale);
+                starPath.lineTo((cx + half * 0.65f) * scale + offX, (cy - half * 0.5f) * scale);
+                bitmapCanvas.drawPath(starPath, starPaint);
+                starPaint.setStyle(Paint.Style.FILL);
+                continue;
+            }
+            starPath.reset();
+            for (int i = 0; i < 10; i++) {
+                double ang = -Math.PI / 2 + i * Math.PI / 5;
+                float rr = (i % 2 == 0) ? rad : rad * 0.42f;
+                float px = (cx + (float) Math.cos(ang) * rr) * scale + offX;
+                float py = (cy + (float) Math.sin(ang) * rr) * scale;
+                if (i == 0) {
+                    starPath.moveTo(px, py);
+                } else {
+                    starPath.lineTo(px, py);
+                }
+            }
+            starPath.close();
+            bitmapCanvas.drawPath(starPath, starPaint);
+        }
+    }
+
+    /** Repinta la hoja (p. ej. tras crear una tarea para que salga su estrella). */
+    void redraw() {
+        synchronized (lock) {
+            redrawLocked();
+        }
+    }
+
+    private void redrawLocked() {
+        if (bitmapCanvas == null) {
+            return;
+        }
+        if (ref == null) {
+            bitmapCanvas.drawColor(Color.WHITE);
+            return;
+        }
+        hotspots = templates.draw(bitmapCanvas, bitmap.getWidth(), bitmap.getHeight(), ref,
+                navCtx, lastTodo, inkDays, checks, todoTasks);
+        drawTaskMarksLocked();
+        if (baseBmp == null || baseBmp.getWidth() != bitmap.getWidth()
+                || baseBmp.getHeight() != bitmap.getHeight()) {
+            baseBmp = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(),
+                    Bitmap.Config.ARGB_8888);
+            baseCanvas = new Canvas(baseBmp);
+        }
+        baseCanvas.drawBitmap(bitmap, 0f, 0f, null);
+        baseValid = true;
+        for (Stroke s : strokes) {
+            StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
+        }
+    }
+
+    /** Repinta solo una zona (plantilla + trazos): mucho mas rapido que toda la hoja. Bajo lock. */
+    private void redrawRegionLocked(Rect r) {
+        if (!baseValid || baseBmp == null || bitmapCanvas == null) {
+            redrawLocked();
+            return;
+        }
+        bitmapCanvas.save();
+        bitmapCanvas.clipRect(r);
+        bitmapCanvas.drawBitmap(baseBmp, 0f, 0f, null);
+        for (Stroke s : strokes) {
+            StrokeRenderer.draw(bitmapCanvas, penPaint, s, scale, offX, 0f);
+        }
+        bitmapCanvas.restore();
+    }
+
+    void setSkipEmpty(boolean on) {
+        skipEmpty = on;
+    }
+
+    /** Hay algo escrito en esa hoja (o, en semana/mes/ano, en alguno de sus dias). */
+    private boolean hasInk(PageRef p, Set<LocalDate> days) {
+        if (store.exists(p.key())) {
+            return true;
+        }
+        switch (p.kind) {
+            case DAY:
+                return days.contains(p.date);
+            case WEEK:
+                for (int i = 0; i < 7; i++) {
+                    if (days.contains(p.date.plusDays(i))) {
+                        return true;
+                    }
+                }
+                return false;
+            case MONTH:
+                for (LocalDate d : days) {
+                    if (d.getYear() == p.date.getYear()
+                            && d.getMonthValue() == p.date.getMonthValue()) {
+                        return true;
+                    }
+                }
+                return false;
+            case YEAR:
+                for (LocalDate d : days) {
+                    if (d.getYear() == p.date.getYear()) {
+                        return true;
+                    }
+                }
+                return false;
             default:
-                ctxDate = page.date;
-                break;
-        }
-        boolean changed = !page.equals(shown);
-        if (changed && lassoOn) {
-            lassoOn = false;
-            taskMode = false;
-            inkView.setLassoMode(false);
-            updateLassoButton();
-        }
-        shown = page;
-        inkView.setPage(page, ctxDate, lastTodo);
-        updateBar();
-        if (changed && autoEvery > 0 && ++pageChanges % autoEvery == 0) {
-            inkView.fullRefresh(restoreMode);
-        }
-        if (resumed) {
-            inkView.startInk();
-        }
-        if (settingsRow.getVisibility() == View.VISIBLE
-                || levelBar.getVisibility() == View.VISIBLE) {
-            repaintMenuLater(450L);
+                return false;
         }
     }
 
-    /** El repintado de la hoja por el canal de tinta pisa el menu: se vuelve a pintar despues. */
-    private final Runnable repaintMenu = new Runnable() {
-        @Override
-        public void run() {
-            // La barra superior queda fuera de la zona de tinta: no hace falta repintarla.
-            // Solo los paneles que se abren encima de la hoja.
-            if (settingsRow.getVisibility() == View.VISIBLE) {
-                settingsRow.invalidate();
-            }
-            if (levelBar.getVisibility() == View.VISIBLE) {
-                levelBar.invalidate();
+    /** Siguiente hoja del mismo nivel (dir = 1 o -1) que tenga algo escrito, o null. */
+    private PageRef shiftedWithInk(PageRef from, int dir) {
+        Set<LocalDate> days = store.daysWithInk();
+        int max = from.kind == PageRef.Kind.DAY ? 800 : from.kind == PageRef.Kind.WEEK ? 120
+                : from.kind == PageRef.Kind.MONTH ? 60 : 30;
+        for (int i = 1; i <= max; i++) {
+            PageRef c = from.shifted(dir * i);
+            if (hasInk(c, days)) {
+                return c;
             }
         }
-    };
-
-    private void repaintMenuLater(long delayMs) {
-        menuBar.removeCallbacks(repaintMenu);
-        menuBar.postDelayed(repaintMenu, delayMs);
+        return null;
     }
 
-    private void updateBar() {
-        PageRef p = current.prevSheet();
-        PageRef n = current.nextSheet();
-        boolean hasSheets = p != null || n != null;
-        sheetBar.setVisibility(hasSheets ? View.VISIBLE : View.INVISIBLE);
-        if (hasSheets) {
-            boolean nextExists = n != null && inkView.sheetExists(n);
-            prevSheet.setEnabled(p != null);
-            boolean addable = current.kind != PageRef.Kind.DONE;
-            nextSheet.setEnabled(n != null && (nextExists || (addable && inkView.hasContent())));
-            nextSheet.setBadge(addable && !nextExists);
-            int idx;
-            int total;
-            switch (current.kind) {
-                case DAY:
-                    idx = 1;
-                    total = 1 + store.seqCount(PageRef.notes(current.date, 1).seqPrefix());
-                    break;
-                case NOTES:
-                    idx = current.n + 1;
-                    total = Math.max(idx, 1 + store.seqCount(current.seqPrefix()));
-                    break;
-                case DONE:
-                    idx = current.n;
-                    total = Math.max(idx, inkView.doneSheetCount());
-                    break;
-                default:
-                    idx = current.n;
-                    total = Math.max(idx, inkView.todoSheetCount());
-                    break;
-            }
-            sheetLabel.setText(idx + "/" + total);
+    private void noMoreInk() {
+        android.widget.Toast.makeText(getContext(), "No hay m\u00e1s hojas con escritura",
+                android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    /** Hueco reservado a la izquierda (columna de iconos): la hoja se desplaza a la derecha. */
+    public void setLeftInset(int px) {
+        leftInset = Math.max(0, px);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        if (w <= 0 || h <= 0) {
+            return;
         }
-        boolean inkable = current.inkable();
-        undoButton.setEnabled(inkable && inkView.canUndo());
-        clearButton.setEnabled(inkable && inkView.hasContent());
+        synchronized (lock) {
+            // Misma geometria que Templates.draw: la pagina se ensancha para llenar la pantalla.
+            pageW = StrokeRenderer.pageW(w, h);
+            scale = Math.min(w / pageW, h / StrokeRenderer.PAGE_H);
+            offX = Math.round((w - pageW * scale) / 2f);
+            bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            bitmapCanvas = new Canvas(bitmap);
+            hlBase = null;
+            hlBaseCanvas = null;
+            baseBmp = null;
+            baseCanvas = null;
+            baseValid = false;
+            redrawLocked();
+        }
+        controller.refreshBitmap();
+        reload();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        if (bitmap != null) {
+            canvas.drawBitmap(bitmap, 0, 0, bitmapPaint);
+        }
     }
 
     // ------------------------------------------------------------------ tareas y lazo
 
-    @Override
-    public void onLassoSelected(final List<Stroke> selected) {
-        if (selected.isEmpty()) {
-            Toast.makeText(this, "No hay escritura dentro del lazo", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        // Con seleccion, se confirma con los botones de la barra del lazo.
-    }
-
-    private void createTaskFromLasso() {
-        List<Stroke> sel = inkView.takePending();
-        if (sel == null || sel.isEmpty()) {
-            Toast.makeText(this, "Haz primero un lazo alrededor de lo escrito", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        boolean inList = false;
-        if (Templates.styleUsesTasks(templateStyle)) {
-            float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
-            for (Stroke st : sel) {
-                for (int i = 0; i < st.count; i++) {
-                    x0 = Math.min(x0, st.pts[i * 3]);
-                    x1 = Math.max(x1, st.pts[i * 3]);
-                    y0 = Math.min(y0, st.pts[i * 3 + 1]);
-                    y1 = Math.max(y1, st.pts[i * 3 + 1]);
-                }
+    private TodoLayout.Occupancy occupancy() {
+        return new TodoLayout.Occupancy() {
+            @Override
+            public boolean[] rows(int sheet) {
+                return store.todoOccupancy(sheet);
             }
-            inList = Templates.inTaskList(current.kind, x0, y0, x1, y1);
-        }
-        // escrita en la lista: se conserva el origen (enlace y estrella en su fila) y se quita la escritura suelta
-        taskStore.add(sel, current.key());
-        if (inList) {
-            inkView.removeStrokes(sel);
-        }
-        if (Templates.styleUsesTasks(templateStyle)) {
-            inkView.refreshPage();
-        } else {
-            inkView.redraw();
-        }
-        Toast.makeText(this, "Tarea a\u00f1adida al To Do", Toast.LENGTH_SHORT).show();
-        setLasso(false, false);
-        inkView.fullRefresh(restoreMode);
+        };
     }
 
-    private void cancelLasso() {
-        inkView.takePending();
-        inkView.fullRefresh(restoreMode);
+    /** Numero de hojas del To Do (las que tienen tareas o escritura, minimo 1). */
+    int doneSheetCount() {
+        return taskStore.doneSheetCount();
     }
 
-    /** Aplica la herramienta, los espesores y el borrador, y los guarda. */
-    private void hideLevels() {
-        levelsFor = 0;
-        levelBar.setVisibility(View.GONE);
+    int todoSheetCount() {
+        return TodoLayout.sheetCount(taskStore.pending(), occupancy(), store.maxIndex("todo_"));
     }
 
-    private void toggleLevels(final boolean hl, IconButton anchor) {
-        int want = hl ? 2 : 1;
-        if (levelsFor == want) {
-            hideLevels();
-            return;
+    /** Si la hoja existe ya (con contenido, o repartida por el To Do). */
+    boolean sheetExists(PageRef p) {
+        if (p.kind == PageRef.Kind.DONE) {
+            return p.n <= taskStore.doneSheetCount();
         }
-        levelsFor = want;
-        levelBar.removeAllViews();
-        final int[] order = hl ? HL_ORDER : PEN_ORDER;
-        int cur = hl ? hlLevel : penLevel;
-        for (int i = 0; i < order.length; i++) {
-            final int code = order[i];
-            IconButton t = icon(IconButton.THICK, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (hl) {
-                        hlLevel = code;
-                    } else {
-                        penLevel = code;
-                    }
-                    hideLevels();
-                    applyTool();
-                }
-            });
-            t.setThick(i, hl);
-            t.setActive(code == cur);
-            levelBar.addView(t, iconParams(cellPx, 0f));
-        }
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) levelBar.getLayoutParams();
-        int rootW = ((View) levelBar.getParent()).getWidth();
-        int left = anchor.getLeft() + menuBar.getLeft();
-        int barW = cellPx * order.length;
-        if (rootW > 0 && left + barW > rootW) {
-            left = rootW - barW;
-        }
-        lp.leftMargin = Math.max(0, left);
-        lp.topMargin = cellPx;
-        levelBar.setLayoutParams(lp);
-        levelBar.setVisibility(View.VISIBLE);
+        return p.kind == PageRef.Kind.TODO ? p.n <= todoSheetCount() : store.exists(p.key());
     }
 
-    private static int indexOf(int[] a, int v) {
-        for (int i = 0; i < a.length; i++) {
-            if (a[i] == v) {
-                return i;
-            }
+    /** Vuelve a leer y repintar la hoja actual (por ejemplo tras completar una tarea). */
+    void refreshPage() {
+        reload();
+    }
+
+    /** Activa o desactiva el lazo: con el lapiz se dibuja la curva en lugar de escribir. */
+    /** Accion del boton lateral del lapiz: 0 nada, 1 lazo, 3 resaltar. */
+    /** Modo al que se vuelve tras un refresco de zona (el mismo que usa el boton Refresco). */
+    void setRestoreMode(ViwoodsEinkMode m) {
+        areaRestore = m;
+    }
+
+    void setTool(int mode, int pen, int hl, boolean eraser) {
+        synchronized (lock) {
+            toolMode = mode == 3 ? 3 : 0;
+            penLevel = Math.max(0, Math.min(4, pen));
+            hlLevel = Math.max(0, Math.min(4, hl));
+            eraserEnabled = eraser;
         }
-        return 0;
     }
 
-    private void applyTool() {
-        prefs.edit().putInt("toolMode", toolMode).putInt("penLevel", penLevel)
-                .putInt("hlLevel", hlLevel).putBoolean("eraserOn", eraserOn).apply();
-        inkView.setTool(toolMode, penLevel, hlLevel, eraserOn);
-        prefs.edit().putBoolean("skipEmpty", skipEmpty).apply();
-        inkView.setSkipEmpty(skipEmpty);
-        skipButton.setCaption("Solo escritas");
-        skipButton.setActive(skipEmpty);
-        eraserButton.setCaption("Borrador");
-        eraserButton.setActive(eraserOn);
-        penButton.setLevel(indexOf(PEN_ORDER, penLevel));
-        hlButton.setLevel(indexOf(HL_ORDER, hlLevel));
-        updateLassoButton();
+    void setSideAction(int a) {
+        synchronized (lock) {
+            sideAction = a;
+        }
     }
 
-    private void setLasso(boolean on, boolean task) {
-        hideLevels();
-        boolean hadPending = inkView.hasPending();
-        lassoOn = on;
-        taskMode = on && task;
-        inkView.setLassoMode(on);
-        updateLassoButton();
-        if (hadPending && (!on || !task)) {
-            inkView.takePending();
-            inkView.fullRefresh(restoreMode);
+    String penDiagnostics() {
+        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n" + refreshDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
+    }
+
+    /** Boton del lapiz segun los eventos normales de Android (toque o lapiz en el aire). */
+    private void noteButtons(MotionEvent e) {
+        int b = e.getButtonState();
+        sideHeld = (b & 0x66) != 0;
+        sysDiag = "acci\u00f3n " + e.getActionMasked() + ", herramienta " + e.getToolType(0)
+                + ", botones " + b;
+    }
+
+    /** Tecla del lapiz (algunos modelos envian el boton como tecla). */
+    void noteKey(int code, boolean down) {
+        keyDiag = "c\u00f3digo " + code + (down ? " pulsada" : " soltada");
+        if (code >= 308 && code <= 310) {
+            keyHeld = down;
         }
     }
 
     @Override
-    public void onCompleteTask(long taskId) {
-        if (taskStore.setDone(taskId, true)) {
-            inkView.refreshPage();
+    public boolean onGenericMotionEvent(MotionEvent e) {
+        if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
+            noteButtons(e);
+        }
+        return super.onGenericMotionEvent(e);
+    }
+
+    void setLassoMode(boolean on) {
+        synchronized (lock) {
+            lassoMode = on;
+            lassoActive = false;
+            lasso = null;
+            strokeActive = false;
+            current = null;
         }
     }
 
-    @Override
-    public void onReopenTask(long taskId) {
-        if (taskStore.setDone(taskId, false)) {
-            int last = inkView.doneSheetCount();
-            if (current.kind == PageRef.Kind.DONE && current.n > last) {
-                show(PageRef.done(last));
-            } else {
-                inkView.refreshPage();
-            }
-        }
-    }
-
-    private void updateSideButton() {
-        sideButton.setCaption(sideAction == 0 ? "Lateral: nada"
-                : sideAction == 1 ? "Lateral: lazo" : "Lateral: resaltar");
-    }
-
-    private void updateLassoButton() {
-        penButton.setActive(!lassoOn && toolMode == 0);
-        hlButton.setActive(!lassoOn && toolMode == 3);
-        lassoButton.setActive(lassoOn && !taskMode);
-        taskButton.setActive(taskMode);
-        okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
-        cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
-    }
-
-    private void updateRefreshButtons() {
-        autoButton.setCaption(autoEvery == 0 ? "Auto: no" : "Auto: cada " + autoEvery);
-        modeButton.setCaption("Vuelta: " + restoreMode.name());
-    }
-
-    private void confirmClear() {
-        inkView.stopInk();
-        new AlertDialog.Builder(this)
-                .setMessage("¿Borrar esta hoja?")
-                .setPositiveButton("Borrar", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        inkView.clearPage();
-                    }
-                })
-                .setNegativeButton("Cancelar", null)
-                .setOnDismissListener(new DialogInterface.OnDismissListener() {
-                    @Override
-                    public void onDismiss(DialogInterface dialog) {
-                        if (resumed) {
-                            inkView.startInk();
+    private Rect lassoEvent(ViwoodsInkEvent e) {
+        if (e.actionType == ViwoodsInkAction.DOWN
+                || (e.actionType == ViwoodsInkAction.MOVE && !lassoActive)) {
+            lassoActive = true;
+            lasso = new StrokeBuilder();
+            lasso.add(e.x, e.y, e.pressure);
+            lastX = e.x;
+            lastY = e.y;
+            lassoDist = 0f;
+            lassoPts = 1;
+            lassoMaxGapMs = 0L;
+            lassoLastNs = System.nanoTime();
+            main.removeCallbacks(showPendingRunnable);
+            setDirty(e.x, e.y, e.x, e.y);
+        } else if (e.actionType == ViwoodsInkAction.MOVE) {
+            lasso.add(e.x, e.y, e.pressure);
+            long nowNs = System.nanoTime();
+            lassoMaxGapMs = Math.max(lassoMaxGapMs, (nowNs - lassoLastNs) / 1000000L);
+            lassoLastNs = nowNs;
+            lassoPts++;
+            dashLine(lastX, lastY, e.x, e.y);
+            setDirty(lastX, lastY, e.x, e.y);
+            lastX = e.x;
+            lastY = e.y;
+        } else if (e.isUpOrCancel()) {
+            if (lassoActive && lasso != null) {
+                final StrokeBuilder b = lasso;
+                b.add(e.x, e.y, e.pressure);
+                if (pendingSel != null && b.extent() <= tapSlop) {
+                    // un toque con el lapiz sobre los botones de la seleccion
+                    final float tx = b.firstX();
+                    final float ty = b.firstY();
+                    lassoActive = false;
+                    lasso = null;
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            handleTap(tx, ty);
                         }
-                    }
-                })
-                .show();
-    }
-
-    // ------------------------------------------------------------------ utilidades de UI
-
-    /** Pantalla para elegir el estilo de las hojas de dia y semana, con vista previa de cada uno. */
-    private void showTemplateDialog() {
-        final float d = getResources().getDisplayMetrics().density;
-        int sw = inkView.getWidth() > 0 ? inkView.getWidth() : 1404;
-        int sh = inkView.getHeight() > 0 ? inkView.getHeight() : 1796;
-        final int tw = (int) (140 * d);
-        final int th = Math.round(tw * (float) sh / sw);
-        LocalDate today = LocalDate.now();
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
-        final AlertDialog[] dlg = new AlertDialog[1];
-        for (int i = 0; i < Templates.STYLE_NAMES.length; i++) {
-            final int st = i;
-            Templates t = new Templates();
-            t.setStyle(st);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding((int) (10 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Color.WHITE);
-            bg.setStroke((int) ((st == templateStyle ? 4 : 1) * d), Color.BLACK);
-            row.setBackground(bg);
-            TextView name = new TextView(this);
-            name.setText((st == templateStyle ? "\u2713 " : "") + Templates.STYLE_NAMES[st]);
-            name.setTextColor(Color.BLACK);
-            name.setTextSize(16f);
-            row.addView(name, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            PageRef[] refs = {PageRef.day(today), PageRef.week(today)};
-            for (PageRef r : refs) {
-                Bitmap bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
-                t.draw(new Canvas(bmp), tw, th, r, today, 1, new HashSet<LocalDate>(), 0L,
-                        Templates.styleUsesTasks(st) ? taskStore.pending().toArray(new Task[0]) : null);
-                ImageView iv = new ImageView(this);
-                iv.setImageBitmap(bmp);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tw, th);
-                lp.leftMargin = (int) (8 * d);
-                row.addView(iv, lp);
-            }
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    templateStyle = st;
-                    prefs.edit().putInt("templateStyle", st).apply();
-                    if (dlg[0] != null) {
-                        dlg[0].dismiss();
-                    }
-                    inkView.setTemplateStyle(st);
-                    settingsRow.setVisibility(View.GONE);
+                    });
+                    dirty.setEmpty();
+                    return dirty;
                 }
-            });
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = (int) (8 * d);
-            list.addView(row, rlp);
+                dashLine(e.x, e.y, b.firstX(), b.firstY());
+                setDirty(e.x, e.y, b.firstX(), b.firstY());
+                lassoActive = false;
+                lasso = null;
+                pendingSel = null;
+                lassoUpNs = System.nanoTime();
+                final long gapMs = lassoMaxGapMs;
+                final int pts = lassoPts;
+                final List<Stroke> sel = Geometry.select(strokes, b.build(scale, offX, 0f));
+                final long selMs = (System.nanoTime() - lassoUpNs) / 1000000L;
+                int total = 0;
+                for (Stroke st : strokes) {
+                    total += st.count;
+                }
+                final String base = "puntos del lazo: " + pts + "\npuntos de la hoja: " + total
+                        + "\nselecci\u00f3n: " + selMs + " ms\nmayor pausa entre puntos: " + gapMs
+                        + " ms\ntrazos elegidos: " + sel.size();
+                lassoDiag = base + "\n(botones a\u00fan no dibujados)";
+                if (sel.isEmpty()) {
+                    // nada dentro: se quita la curva y se avisa
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            synchronized (lock) {
+                                redrawLocked();
+                            }
+                            pushFullRefresh();
+                            if (listener != null) {
+                                listener.onLassoSelected(sel);
+                            }
+                        }
+                    });
+                } else {
+                    // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
+                    pendingSel = sel;
+                    lassoDiag = base + "\nselecci\u00f3n lista (botones en la barra)";
+                }
+            } else {
+                dirty.setEmpty();
+            }
+        } else {
+            dirty.setEmpty();
         }
-        ScrollView sv = new ScrollView(this);
-        sv.addView(list);
-        dlg[0] = new AlertDialog.Builder(this)
-                .setTitle("Plantillas de d\u00eda y semana")
-                .setView(sv)
-                .setNegativeButton("Cerrar", null)
-                .create();
-        dlg[0].show();
+        return dirty;
     }
 
-    private Button button(String label, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setTextSize(13f);
-        b.setAllCaps(false);
-        b.setTextColor(Color.BLACK);
-        b.setBackgroundColor(Color.rgb(224, 224, 224));
-        b.setOnClickListener(l);
-        return b;
+    /** Linea a trazos (8 px si, 8 px no) para que se vea que se esta usando el lazo. */
+    private void dashLine(float x0, float y0, float x1, float y1) {
+        float len = (float) Math.hypot(x1 - x0, y1 - y0);
+        float t = 0f;
+        while (t < len) {
+            float phase = lassoDist % 16f;
+            boolean on = phase < 8f;
+            float seg = Math.min(len - t, on ? 8f - phase : 16f - phase);
+            if (seg < 0.01f) {
+                seg = 0.01f;
+            }
+            if (on) {
+                float a = t / len;
+                float b2 = (t + seg) / len;
+                bitmapCanvas.drawLine(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a,
+                        x0 + (x1 - x0) * b2, y0 + (y1 - y0) * b2, lassoPaint);
+            }
+            t += seg;
+            lassoDist += seg;
+        }
     }
 
-    private IconButton icon(int kind, View.OnClickListener l) {
-        IconButton b = new IconButton(this, kind);
-        b.setOnClickListener(l);
-        return b;
+    /**
+     * Fuerza el refresco de una zona dentro de una sesion de escritura (beginStroke / endStroke),
+     * que es la unica forma en que el sistema de tinta la pinta sin esperar a un toque.
+     */
+    private void refreshArea(Rect r) {
+        final Rect area = new Rect(r);
+        if (controller.isRunning() && !area.isEmpty()) {
+            // igual que el boton Refresco: modo GC, repintar y volver al modo de escritura
+            removeCallbacks(restoreRunnable);
+            pendingRestore = areaRestore;
+            controller.setDisplayMode(ViwoodsEinkMode.GC);
+            renderInSession(area, "1.\u00ba");
+            postDelayed(restoreRunnable, RESTORE_DELAY_MS);
+        }
+        invalidate();
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                renderInSession(area, "2.\u00ba");
+            }
+        }, 150L);
     }
 
-    private static LinearLayout.LayoutParams iconParams(int cell, float w) {
-        return new LinearLayout.LayoutParams(cell, cell);
+    private void renderInSession(Rect area, String label) {
+        synchronized (lock) {
+            if (strokeActive || lassoActive) {
+                return;
+            }
+        }
+        if (!controller.isRunning() || area.isEmpty()) {
+            return;
+        }
+        boolean began = controller.beginStroke();
+        ViwoodsInkRenderResult res = controller.renderNow(area);
+        boolean ended = controller.endStroke();
+        refreshDiag = label + " refresco: inicio " + began + ", "
+                + (res == null ? "sin resultado" : res.status + (res.detail.isEmpty() ? "" : " (" + res.detail + ")"))
+                + ", fin " + ended;
     }
 
-    private GradientDrawable panel() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.WHITE);
-        g.setStroke(2, Color.BLACK);
-        return g;
+    /** Hay una seleccion de lazo esperando confirmacion. */
+    boolean hasPending() {
+        synchronized (lock) {
+            return pendingSel != null;
+        }
     }
 
-    private static LinearLayout.LayoutParams barParams(int cell) {
-        return new LinearLayout.LayoutParams(0, cell, 1f);
+    /** Devuelve la seleccion pendiente (o null), la olvida y repinta el bitmap sin la curva del lazo. */
+    List<Stroke> takePending() {
+        List<Stroke> sel;
+        synchronized (lock) {
+            sel = pendingSel;
+            pendingSel = null;
+            redrawLocked();
+        }
+        return sel;
     }
 
-    private LinearLayout.LayoutParams sepParams() {
-        float d = getResources().getDisplayMetrics().density;
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.max(1, (int) d), (int) (22 * d));
-        return p;
+    /** Quita trazos concretos de la hoja (la tarea ya vive en su fila de la lista). */
+    void removeStrokes(List<Stroke> rm) {
+        synchronized (lock) {
+            strokes.removeAll(rm);
+            hist.clear();
+            redrawLocked();
+        }
+        saveNow(); // guarda ya: refreshPage() recarga la hoja desde el almacen
+        notifyState();
     }
 
-    private View separator() {
-        View v = new View(this);
-        v.setBackgroundColor(Color.rgb(120, 120, 120));
-        return v;
+    /** Quita la seleccion pendiente y repinta (hilo principal). */
+    private void clearPending() {
+        synchronized (lock) {
+            if (pendingSel == null) {
+                return;
+            }
+            pendingSel = null;
+            redrawLocked();
+        }
+        pushFullRefresh();
     }
 
-    private GradientDrawable barBackground() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.WHITE);
-        return g;
+    /** Botones "Crear tarea" / "Cancelar" bajo la escritura seleccionada. Bajo lock. */
+    private Rect drawPendingOverlay() {
+        if (pendingSel == null || bitmapCanvas == null) {
+            return null;
+        }
+        float minX = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        for (Stroke s : pendingSel) {
+            for (int i = 0; i < s.count; i++) {
+                float x = s.pts[i * 3] * scale + offX;
+                float y = s.pts[i * 3 + 1] * scale;
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y);
+                maxY = Math.max(maxY, y);
+            }
+        }
+        ovFill.setColor(Color.WHITE);
+        ovFill.setStyle(Paint.Style.FILL);
+        ovLine.setColor(Color.BLACK);
+        ovLine.setStyle(Paint.Style.STROKE);
+        ovLine.setStrokeWidth(3f);
+        ovText.setColor(Color.BLACK);
+        ovText.setTextSize(30f);
+        ovText.setTextAlign(Paint.Align.CENTER);
+        // marco de la seleccion
+        bitmapCanvas.drawRect(minX - 8f, minY - 8f, maxX + 8f, maxY + 8f, ovLine);
+        float bw = 230f;
+        float bh = 70f;
+        float w = bitmap.getWidth();
+        float h = bitmap.getHeight();
+        float x0 = Math.max(10f, Math.min(w - 2 * bw - 30f, (minX + maxX) / 2f - bw));
+        float y0 = maxY + 24f;
+        if (y0 + bh > h - 10f) {
+            y0 = Math.max(10f, minY - bh - 24f);
+        }
+        pendOk.set(x0, y0, x0 + bw, y0 + bh);
+        pendCancel.set(x0 + bw + 20f, y0, x0 + 2 * bw + 20f, y0 + bh);
+        bitmapCanvas.drawRect(pendOk.left, pendOk.top, pendOk.right, pendOk.bottom, ovFill);
+        bitmapCanvas.drawRect(pendOk.left, pendOk.top, pendOk.right, pendOk.bottom, ovLine);
+        bitmapCanvas.drawText("Crear tarea", pendOk.centerX(), pendOk.centerY() + 10f, ovText);
+        bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovFill);
+        bitmapCanvas.drawRect(pendCancel.left, pendCancel.top, pendCancel.right, pendCancel.bottom, ovLine);
+        bitmapCanvas.drawText("Cancelar", pendCancel.centerX(), pendCancel.centerY() + 10f, ovText);
+        return new Rect(Math.max(0, (int) Math.min(minX - 12f, pendOk.left) - 2),
+                Math.max(0, (int) Math.min(minY - 12f, pendOk.top) - 2),
+                Math.min(bitmap.getWidth(), (int) Math.max(maxX + 12f, pendCancel.right) + 2),
+                Math.min(bitmap.getHeight(), (int) Math.max(maxY + 12f, pendCancel.bottom) + 2));
     }
 
-    private LinearLayout.LayoutParams cellParams() {
-        float d = getResources().getDisplayMetrics().density;
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, (int) (58 * d), 1f);
-        p.setMargins(3, 0, 3, 0);
-        return p;
+    // ------------------------------------------------------------------ toques (vinculos)
+
+    private Hotspot hotspotAt(float x, float y) {
+        for (Hotspot h : hotspots) {
+            if (h.contains(x, y)) {
+                return h;
+            }
+        }
+        return null;
     }
 
-    private static LinearLayout.LayoutParams weight(float w) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, w);
-        p.setMargins(3, 0, 3, 0);
-        return p;
+    /** Toque corto en (x, y): navegar o marcar una casilla. Hilo principal. */
+    private void handleTap(float x, float y) {
+        List<Stroke> sel = null;
+        boolean pending;
+        synchronized (lock) {
+            pending = pendingSel != null;
+            if (pending && pendOk.contains(x, y)) {
+                sel = pendingSel;
+            }
+        }
+        if (pending) {
+            clearPending();
+            if (sel != null && listener != null) {
+                listener.onLassoSelected(sel);
+            }
+            return;
+        }
+        Hotspot h;
+        synchronized (lock) {
+            h = hotspotAt(x, y);
+        }
+        if (h == null) {
+            return;
+        }
+        if (h.taskId >= 0L) {
+            if (listener != null) {
+                if (ref != null && ref.kind == PageRef.Kind.DONE) {
+                    listener.onReopenTask(h.taskId);
+                } else {
+                    listener.onCompleteTask(h.taskId);
+                }
+            }
+        } else if (h.toggle >= 0) {
+            boolean empty;
+            synchronized (lock) {
+                checks ^= (1L << h.toggle);
+                redrawLocked();
+                empty = strokes.isEmpty() && checks == 0L;
+            }
+            if (empty) {
+                dropEmptyPage();
+            } else {
+                contentChanged();
+                pushFullRefresh();
+                notifyState();
+            }
+        } else if (h.target != null && listener != null) {
+            PageRef tgt = h.target;
+            if (skipEmpty && ref != null && tgt.kind == ref.kind && !tgt.equals(ref)
+                    && ref.kind != PageRef.Kind.TODO && ref.kind != PageRef.Kind.NOTES) {
+                tgt = shiftedWithInk(ref, tgt.date.isAfter(ref.date) ? 1 : -1);
+                if (tgt == null) {
+                    noMoreInk();
+                    return;
+                }
+            }
+            flushSave();
+            listener.onNavigate(tgt);
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        lastActivityMs = System.currentTimeMillis();
+        // Solo el dedo: el lapiz llega por el canal de tinta y se trata alli.
+        if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
+            noteButtons(e);
+            return true;
+        }
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = e.getX();
+            downY = e.getY();
+            lastCx = downX;
+            lastCy = downY;
+            maxPointers = 1;
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            maxPointers = Math.max(maxPointers, e.getPointerCount());
+            downX = centroidX(e);
+            downY = centroidY(e);
+            lastCx = downX;
+            lastCy = downY;
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            lastCx = centroidX(e);
+            lastCy = centroidY(e);
+        } else if (action == MotionEvent.ACTION_UP) {
+            if (maxPointers >= 2) {
+                // Dos dedos hacia arriba/abajo: hoja anterior/siguiente (notas o To Do).
+                float dx = lastCx - downX;
+                float dy = lastCy - downY;
+                if (Math.abs(dy) >= swipeMin && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                    swipe(dy < 0f, false);
+                }
+                return true;
+            }
+            float dx = e.getX() - downX;
+            float dy = e.getY() - downY;
+            float ax = Math.abs(dx);
+            float ay = Math.abs(dy);
+            if (ax < tapSlop && ay < tapSlop) {
+                handleTap(e.getX(), e.getY());
+                performClick();
+            } else if (ax >= swipeMin && ax > ay * 1.5f) {
+                swipe(dx < 0f, true);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Gestos con el dedo. Horizontal: hoja anterior/siguiente del mismo nivel (dia, semana, mes,
+     * ano; en notas y To Do, la hoja anterior/siguiente). Vertical: hoja anterior/siguiente de
+     * notas del dia o To Do. Se pasa a una hoja que aun no existe solo si la actual tiene contenido.
+     *
+     * @param forward true si el dedo va hacia la izquierda (horizontal) o hacia arriba (vertical)
+     */
+    private void swipe(boolean forward, boolean horizontal) {
+        if (ref == null || listener == null) {
+            return;
+        }
+        main.removeCallbacks(showPendingRunnable);
+        synchronized (lock) {
+            pendingSel = null;
+        }
+        PageRef target = null;
+        if (horizontal && (ref.kind == PageRef.Kind.YEAR || ref.kind == PageRef.Kind.MONTH
+                || ref.kind == PageRef.Kind.WEEK || ref.kind == PageRef.Kind.DAY)) {
+            if (skipEmpty) {
+                target = shiftedWithInk(ref, forward ? 1 : -1);
+                if (target == null) {
+                    noMoreInk();
+                }
+            } else {
+                target = ref.shifted(forward ? 1 : -1);
+            }
+        } else {
+            target = forward ? ref.nextSheet() : ref.prevSheet();
+            if (forward && target != null && !sheetExists(target) && !hasContent()) {
+                target = null;
+            }
+        }
+        if (target != null) {
+            flushSave();
+            listener.onNavigate(target);
+        }
+    }
+
+    private float lastCx;
+    private float lastCy;
+    private int maxPointers;
+
+    private static float centroidX(MotionEvent e) {
+        float sum = 0f;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            sum += e.getX(i);
+        }
+        return sum / e.getPointerCount();
+    }
+
+    private static float centroidY(MotionEvent e) {
+        float sum = 0f;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            sum += e.getY(i);
+        }
+        return sum / e.getPointerCount();
+    }
+
+    @Override
+    public boolean performClick() {
+        return super.performClick();
+    }
+
+    // ------------------------------------------------------------------ tinta (hilo de ENote)
+
+    @Override
+    public Bitmap getInkBitmap() {
+        return bitmap;
+    }
+
+    @Override
+    public Rect onInkEvent(ViwoodsInkEvent event) {
+        lastActivityMs = System.currentTimeMillis();
+        synchronized (lock) {
+            if (bitmapCanvas == null) {
+                return null;
+            }
+            penDiag = "Herramienta: " + event.toolType + " (2 = l\u00e1piz)\nBot\u00f3n (estado): "
+                    + event.buttonState + "\nBot\u00f3n (acci\u00f3n): " + event.actionButton;
+            if (event.actionType == ViwoodsInkAction.DOWN || (!strokeActive && !lassoActive)) {
+                int m = toolMode;
+                boolean button = (event.buttonState & 0x66) != 0 || (event.actionButton & 0x66) != 0
+                        || sideHeld || keyHeld;
+                if (button && sideAction != 0) {
+                    m = sideAction;
+                } else if (!button && eraserEnabled && event.toolType == 4) {
+                    m = 4;
+                }
+                penMode = m;
+            }
+            if (ref != null && ref.inkable()) {
+                if (penMode == 1 || lassoMode) {
+                    return lassoEvent(event);
+                }
+                if (penMode == 4) {
+                    return eraseEvent(event);
+                }
+            }
+            boolean draw = ref != null && ref.inkable();
+            if (event.actionType == ViwoodsInkAction.DOWN) {
+                beginStroke(event, draw);
+            } else if (event.actionType == ViwoodsInkAction.MOVE) {
+                if (!strokeActive) {
+                    beginStroke(event, draw);
+                } else {
+                    extendStroke(event, draw);
+                }
+            } else if (event.isUpOrCancel()) {
+                if (strokeActive) {
+                    extendStroke(event, draw);
+                    finishStroke(draw);
+                } else {
+                    dirty.setEmpty();
+                }
+            } else {
+                dirty.setEmpty();
+            }
+            return dirty;
+        }
+    }
+
+    /** Presion a guardar: negativa si el trazo es un resaltado. */
+    private float pr(ViwoodsInkEvent e) {
+        if (penMode == 3) {
+            return StrokeRenderer.HIGHLIGHT - hlLevel;
+        }
+        return Math.max(0f, Math.min(1f, e.pressure)) + 10f * penLevel;
+    }
+
+    /** Borrador del boton superior del lapiz: quita los trazos que toca. */
+    private Rect eraseEvent(ViwoodsInkEvent e) {
+        dirty.setEmpty();
+        if (e.isUpOrCancel() || strokes.isEmpty()) {
+            if (eraseHas) {
+                // al levantar el lapiz se vuelve a refrescar todo lo borrado en el gesto
+                dirty.set(eraseUnion);
+                eraseHas = false;
+            }
+            return dirty;
+        }
+        float px = (e.x - offX) / scale;
+        float py = e.y / scale;
+        float r = 16f / scale;
+        int removed = 0;
+        List<Task> pt = protectedTasks();
+        ArrayList<Stroke> remStrokes = new ArrayList<>();
+        ArrayList<Integer> remIdx = new ArrayList<>();
+        float l = Float.MAX_VALUE;
+        float t = Float.MAX_VALUE;
+        float rt = -Float.MAX_VALUE;
+        float b = -Float.MAX_VALUE;
+        for (int k = strokes.size() - 1; k >= 0; k--) {
+            Stroke s = strokes.get(k);
+            if (!touchesPoint(s, px, py, r) || isProtected(s, pt)) {
+                continue;
+            }
+            for (int i = 0; i < s.count; i++) {
+                l = Math.min(l, s.pts[i * 3]);
+                rt = Math.max(rt, s.pts[i * 3]);
+                t = Math.min(t, s.pts[i * 3 + 1]);
+                b = Math.max(b, s.pts[i * 3 + 1]);
+            }
+            strokes.remove(k);
+            remStrokes.add(s);
+            remIdx.add(k);
+            removed++;
+        }
+        if (removed > 0) {
+            hist.add(new Object[] {remStrokes, remIdx});
+            if (hist.size() > 300) {
+                hist.remove(0);
+            }
+            int pad = 30;
+            dirty.set(Math.max(0, (int) (l * scale + offX) - pad),
+                    Math.max(0, (int) (t * scale) - pad),
+                    Math.min(getWidth(), (int) (rt * scale + offX) + pad),
+                    Math.min(getHeight(), (int) (b * scale) + pad));
+            redrawRegionLocked(dirty);
+            if (eraseHas) {
+                eraseUnion.union(dirty);
+            } else {
+                eraseUnion.set(dirty);
+                eraseHas = true;
+            }
+            main.post(strokeCommitted);
+        }
+        return dirty;
+    }
+
+    private static boolean touchesPoint(Stroke s, float px, float py, float r) {
+        float[] a = s.pts;
+        for (int i = 0; i < s.count; i++) {
+            float x1 = a[i * 3];
+            float y1 = a[i * 3 + 1];
+            float x2 = i + 1 < s.count ? a[(i + 1) * 3] : x1;
+            float y2 = i + 1 < s.count ? a[(i + 1) * 3 + 1] : y1;
+            float dx = x2 - x1;
+            float dy = y2 - y1;
+            float len2 = dx * dx + dy * dy;
+            float u = len2 == 0f ? 0f : Math.max(0f, Math.min(1f, ((px - x1) * dx + (py - y1) * dy) / len2));
+            float cx = x1 + u * dx - px;
+            float cy = y1 + u * dy - py;
+            if (cx * cx + cy * cy <= r * r) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void beginStroke(ViwoodsInkEvent e, boolean draw) {
+        strokeActive = true;
+        current = new StrokeBuilder();
+        current.add(e.x, e.y, pr(e));
+        lastX = e.x;
+        lastY = e.y;
+        hlLive = draw && penMode == 3 && bitmap != null;
+        if (hlLive) {
+            if (hlBase == null || hlBase.getWidth() != bitmap.getWidth()
+                    || hlBase.getHeight() != bitmap.getHeight()) {
+                hlBase = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(),
+                        Bitmap.Config.ARGB_8888);
+                hlBaseCanvas = new Canvas(hlBase);
+            }
+            hlBaseCanvas.drawBitmap(bitmap, 0f, 0f, null);
+        }
+        if (draw) {
+            setDirty(e.x, e.y, e.x, e.y);
+        } else {
+            dirty.setEmpty();
+        }
+    }
+
+    private void extendStroke(ViwoodsInkEvent e, boolean draw) {
+        if (current != null) {
+            current.add(e.x, e.y, pr(e));
+        }
+        if (draw && hlLive) {
+            float hw = StrokeRenderer.highlightWidth(hlLevel) / 2f + 2f;
+            int l = Math.max(0, (int) Math.floor(Math.min(lastX, e.x) - hw));
+            int t = Math.max(0, (int) Math.floor(Math.min(lastY, e.y) - hw));
+            int r = Math.min(getWidth(), (int) Math.ceil(Math.max(lastX, e.x) + hw));
+            int b = Math.min(getHeight(), (int) Math.ceil(Math.max(lastY, e.y) + hw));
+            if (r > l && b > t) {
+                hlRect.set(l, t, r, b);
+                bitmapCanvas.save();
+                bitmapCanvas.clipRect(hlRect);
+                bitmapCanvas.drawBitmap(hlBase, hlRect, hlRect, null);
+                StrokeRenderer.highlightPolyline(hlPath, current.raw(), current.size(), 1f, 0f, 0f);
+                StrokeRenderer.drawHighlightPath(bitmapCanvas, hlPath, pr(e));
+                bitmapCanvas.restore();
+                dirty.set(l, t, r, b);
+            } else {
+                dirty.setEmpty();
+            }
+        } else if (draw) {
+            StrokeRenderer.drawSegment(bitmapCanvas, penPaint, lastX, lastY, e.x, e.y, pr(e));
+            setDirty(lastX, lastY, e.x, e.y);
+        } else {
+            dirty.setEmpty();
+        }
+        lastX = e.x;
+        lastY = e.y;
+    }
+
+    private void finishStroke(boolean draw) {
+        strokeActive = false;
+        hlLive = false;
+        StrokeBuilder b = current;
+        current = null;
+        if (b == null) {
+            return;
+        }
+        // Un toque corto sobre una zona de vinculo no es escritura: se trata como un toque.
+        if (b.extent() <= tapSlop) {
+            final float fx = b.firstX();
+            final float fy = b.firstY();
+            if (pendingSel != null || hotspotAt(fx, fy) != null) {
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        handleTap(fx, fy);
+                    }
+                });
+                return;
+            }
+        }
+        if (!draw) {
+            return;
+        }
+        Stroke s = b.build(scale, offX, 0f);
+        if (s.count > 0) {
+            // Al soltar se repinta el trazo entero (no solo el ultimo tramo), por si algun
+            // tramo no llego a la pantalla mientras se escribia.
+            int[] bb = b.bounds(penMode == 3 ? 30 : 12);
+            dirty.set(Math.max(0, bb[0]), Math.max(0, bb[1]),
+                    Math.min(getWidth(), bb[2]), Math.min(getHeight(), bb[3]));
+            strokes.add(s);
+            hist.add(new Object[] {s});
+            if (hist.size() > 300) {
+                hist.remove(0);
+            }
+            if (pendingSel != null) {
+                pendingSel = null;
+                redrawLocked();
+                dirty.set(0, 0, getWidth(), getHeight());
+            }
+            main.post(strokeCommitted);
+        }
+    }
+
+    private void setDirty(float x1, float y1, float x2, float y2) {
+        int left = Math.max(0, (int) Math.floor(Math.min(x1, x2)));
+        int top = Math.max(0, (int) Math.floor(Math.min(y1, y2)));
+        int right = Math.min(getWidth(), (int) Math.ceil(Math.max(x1, x2)));
+        int bottom = Math.min(getHeight(), (int) Math.ceil(Math.max(y1, y2)));
+        if (right == left && right < getWidth()) {
+            right++;
+        }
+        if (bottom == top && bottom < getHeight()) {
+            bottom++;
+        }
+        if (right <= left || bottom <= top) {
+            dirty.setEmpty();
+        } else {
+            dirty.set(left, top, right, bottom);
+        }
     }
 }

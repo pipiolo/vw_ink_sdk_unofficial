@@ -170,7 +170,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 redrawLocked();
                 drawPendingOverlay();
             }
-            pushFullRefresh();
+            fullRefresh(areaRestore); // igual que el boton Refresco: asi el panel muestra el menu
         }
     };
     private final Runnable longPressRunnable = new Runnable() {
@@ -189,7 +189,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 redrawLocked();
                 drawPendingOverlay();
             }
-            pushFullRefresh();
+            fullRefresh(areaRestore);
         }
     };
     // modo "colocar" (mover o pegar): la escritura normalizada se deja donde se toque con el lapiz

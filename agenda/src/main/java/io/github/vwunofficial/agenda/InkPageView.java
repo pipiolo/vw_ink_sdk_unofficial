@@ -1237,6 +1237,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 menuKinds.clear();
                 redrawLocked();
                 wiped = true;
+                selState();
             }
             dashLine(lastX, lastY, e.x, e.y);
             setDirty(lastX, lastY, e.x, e.y);
@@ -1319,6 +1320,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                         + " ms\ntrazos elegidos: " + sel.size();
                 lassoDiag = base + lassoClose + "\n(botones a\u00fan no dibujados)";
                 if (sel.isEmpty()) {
+                    selState();
                     // nada dentro: se quita la curva y se avisa
                     main.post(new Runnable() {
                         @Override

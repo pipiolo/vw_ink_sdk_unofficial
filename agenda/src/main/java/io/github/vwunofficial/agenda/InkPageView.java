@@ -1569,6 +1569,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     private boolean placedGesture;
     private boolean outsideGesture;
+    private long outsideLastMs;
 
     private Rect placeEvent(ViwoodsInkEvent e) {
         dirty.setEmpty();
@@ -2279,10 +2280,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             // un toque del lapiz fuera de la hoja (la barra de botones) no es escritura ni lazo:
             // lo atiende Android, y aqui no debe borrar la seleccion ni dejar trazos
             boolean inside = event.x >= 0 && event.y >= 0 && event.x < getWidth() && event.y < getHeight();
-            if (event.actionType == ViwoodsInkAction.DOWN) {
+            long nowO = System.currentTimeMillis();
+            // el toque nuevo puede llegar sin DOWN (o sin que llegue el UP del toque anterior fuera de la hoja):
+            // si pasa un momento sin eventos fuera, se considera un gesto nuevo
+            if (event.actionType == ViwoodsInkAction.DOWN || (outsideGesture && nowO - outsideLastMs > 250L)) {
                 outsideGesture = !inside;
             }
             if (outsideGesture) {
+                outsideLastMs = nowO;
                 if (event.isUpOrCancel()) {
                     outsideGesture = false;
                 }

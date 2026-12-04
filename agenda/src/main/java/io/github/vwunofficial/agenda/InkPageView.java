@@ -1573,6 +1573,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     private Rect placeEvent(ViwoodsInkEvent e) {
         dirty.setEmpty();
+        if (e.x < 0 || e.y < 0 || e.x >= getWidth() || e.y >= getHeight()) {
+            return dirty; // un toque sobre la barra no coloca nada
+        }
         if (!placedGesture && !e.isUpOrCancel() && placeStrokes != null) {
             // se coloca en el mismo instante en que el lapiz toca: el panel pinta con el lapiz apoyado
             Rect z = placeNow((e.x - offX) / scale, e.y / scale);
@@ -1946,12 +1949,16 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             // con la tinta aun parada, Android pinta el cambio al instante; la tinta vuelve despues
             invalidate();
             main.removeCallbacks(suspendRunnable);
-            main.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    resumeInk();
-                }
-            }, 500L);
+            if (placeStrokes != null) {
+                resumeInk(); // mover/pegar: hace falta la tinta ya para el siguiente toque
+            } else {
+                main.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        resumeInk();
+                    }
+                }, 500L);
+            }
         }
         return used;
     }
@@ -2121,6 +2128,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         // Solo el dedo: el lapiz llega por el canal de tinta y se trata alli.
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             noteButtons(e);
+            if (placeStrokes != null && e.getActionMasked() == MotionEvent.ACTION_DOWN
+                    && ref != null && ref.inkable()) {
+                // la tinta aun no esta lista (o esta parada): el toque llega por Android y tambien coloca
+                placeAt((e.getX() - offX) / scale, e.getY() / scale);
+                return true;
+            }
             if (inkSuspended && e.getActionMasked() == MotionEvent.ACTION_UP) {
                 // tinta parada mientras se ve el menu: un toque del lapiz acciona el menu o lo cierra
                 handleTap(e.getX(), e.getY());
@@ -2283,7 +2296,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             long nowO = System.currentTimeMillis();
             // el toque nuevo puede llegar sin DOWN (o sin que llegue el UP del toque anterior fuera de la hoja):
             // si pasa un momento sin eventos fuera, se considera un gesto nuevo
-            if (event.actionType == ViwoodsInkAction.DOWN || (outsideGesture && nowO - outsideLastMs > 250L)) {
+            boolean needFilter = pendingSel != null || lassoMode || sideHeld || keyHeld || menuMode != 0;
+            if (!needFilter) {
+                outsideGesture = false; // escribiendo, moviendo o pegando: los toques en la hoja no se tocan
+            } else if (event.actionType == ViwoodsInkAction.DOWN || (outsideGesture && nowO - outsideLastMs > 250L)) {
                 outsideGesture = !inside;
             }
             if (outsideGesture) {

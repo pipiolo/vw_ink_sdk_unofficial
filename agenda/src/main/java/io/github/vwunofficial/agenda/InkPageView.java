@@ -1073,14 +1073,16 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (drag == null) {
             return false;
         }
-        int steps = Math.round(dy / (TodoLayout.ROW_H * scale));
+        boolean todo = ref.kind == PageRef.Kind.TODO;
+        float rowH = todo ? TodoLayout.ROW_H : Templates.DAY_HOUR / 2f;
+        int steps = Math.round(dy / (rowH * scale));
         int row = drag.move - Hotspot.DRAG;
         float upY = y + dy;
         float listTop = (106f - 12f - Templates.HS) * scale;
         float listBottom = (106f + TodoLayout.ROW_H * (TodoLayout.ROWS - 1) + 20f - Templates.HS) * scale;
-        if (upY < listTop) {
+        if (todo && upY < listTop) {
             steps = Math.min(steps, -(row + 1)); // soltada por encima de la lista: a la hoja anterior
-        } else if (upY > listBottom) {
+        } else if (todo && upY > listBottom) {
             steps = Math.max(steps, TodoLayout.ROWS - row); // por debajo: a la hoja siguiente
         }
         if (steps != 0 && listener != null) {
@@ -1274,7 +1276,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 handleTap(e.getX(), e.getY());
                 performClick();
             } else if (ay >= tapSlop * 2f && ay > ax * 1.5f && ref != null
-                    && ref.kind == PageRef.Kind.TODO && dragRow(downX, downY, dy)) {
+                    && (ref.kind == PageRef.Kind.TODO || ((ref.kind == PageRef.Kind.DAY
+                    || ref.kind == PageRef.Kind.WEEK) && Templates.styleUsesTasks(templates.style())))
+                    && dragRow(downX, downY, dy)) {
                 // arrastre vertical de una tarea: ya movida
             } else if (ax >= swipeMin && ax > ay * 1.5f) {
                 swipe(dx < 0f, true);

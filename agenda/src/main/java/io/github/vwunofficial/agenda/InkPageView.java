@@ -1567,24 +1567,28 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    private boolean placedGesture;
     private boolean outsideGesture;
 
     private Rect placeEvent(ViwoodsInkEvent e) {
         dirty.setEmpty();
-        if (e.actionType == ViwoodsInkAction.DOWN || Float.isNaN(placeDownX)) {
-            placeDownX = e.x;
-            placeDownY = e.y;
+        if (!placedGesture && !e.isUpOrCancel() && placeStrokes != null) {
+            // se coloca en el mismo instante en que el lapiz toca: el panel pinta con el lapiz apoyado
+            Rect z = placeNow((e.x - offX) / scale, e.y / scale);
+            placedGesture = true;
+            if (z != null && !z.isEmpty()) {
+                dirty.set(z);
+                controller.requestFlush();
+            }
         }
         if (e.isUpOrCancel()) {
-            final float tx = e.x;
-            final float ty = e.y;
-            boolean tap = Math.hypot(tx - placeDownX, ty - placeDownY) <= tapSlop * 2f;
-            placeDownX = Float.NaN;
-            if (tap) {
+            boolean did = placedGesture;
+            placedGesture = false;
+            if (did) {
                 main.post(new Runnable() {
                     @Override
                     public void run() {
-                        placeAt((tx - offX) / scale, ty / scale);
+                        finishPlace();
                     }
                 });
             }

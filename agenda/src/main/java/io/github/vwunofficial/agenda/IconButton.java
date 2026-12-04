@@ -14,7 +14,8 @@ final class IconButton extends View {
     static final int MENU = 0, TODAY = 1, PREV = 2, NEXT = 3, UNDO = 4, LASSO = 5,
             TASK_UNDO = 6, REFRESH = 7, SETTINGS = 8, TRASH = 9, TASK = 10, CHECK = 11,
             CROSS = 12, PEN = 13, HIGHLIGHT = 14, THICK = 15,
-            S_AUTO = 16, S_MODE = 17, S_SIDE = 18, S_ERASER = 19, S_SKIP = 20, S_TEMPL = 21;
+            S_AUTO = 16, S_MODE = 17, S_SIDE = 18, S_ERASER = 19, S_SKIP = 20, S_TEMPL = 21,
+            MOVE = 22, COPY = 23, PASTE = 24;
 
     private final int kind;
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -402,6 +403,36 @@ final class IconButton extends View {
                 c.drawRoundRect(oval, r * 0.15f, r * 0.15f, line);
                 c.drawLine(cx - r, cy - r * 0.4f, cx + r, cy - r * 0.4f, line);
                 c.drawLine(cx - r * 0.25f, cy - r * 0.4f, cx - r * 0.25f, cy + r, line);
+                break;
+            case IconButton.MOVE: { // cuatro flechas
+                c.drawLine(cx - r, cy, cx + r, cy, line);
+                c.drawLine(cx, cy - r, cx, cy + r, line);
+                float a = r * 0.38f;
+                for (int k = 0; k < 4; k++) {
+                    float sx = k == 0 ? 1f : k == 1 ? -1f : 0f;
+                    float sy = k == 2 ? 1f : k == 3 ? -1f : 0f;
+                    float px = cx + sx * r;
+                    float py = cy + sy * r;
+                    path.reset();
+                    path.moveTo(px - sx * a + sy * a, py - sy * a + sx * a);
+                    path.lineTo(px, py);
+                    path.lineTo(px - sx * a - sy * a, py - sy * a - sx * a);
+                    c.drawPath(path, line);
+                }
+                break;
+            }
+            case IconButton.COPY:
+                oval.set(cx - r * 0.1f, cy - r, cx + r, cy + r * 0.55f);
+                c.drawRoundRect(oval, r * 0.15f, r * 0.15f, line);
+                oval.set(cx - r, cy - r * 0.55f, cx + r * 0.1f, cy + r);
+                c.drawRoundRect(oval, r * 0.15f, r * 0.15f, line);
+                break;
+            case IconButton.PASTE:
+                oval.set(cx - r * 0.85f, cy - r * 0.75f, cx + r * 0.85f, cy + r);
+                c.drawRoundRect(oval, r * 0.15f, r * 0.15f, line);
+                c.drawRect(cx - r * 0.4f, cy - r * 1.0f, cx + r * 0.4f, cy - r * 0.55f, fill);
+                c.drawLine(cx - r * 0.45f, cy + r * 0.05f, cx + r * 0.45f, cy + r * 0.05f, line);
+                c.drawLine(cx - r * 0.45f, cy + r * 0.5f, cx + r * 0.25f, cy + r * 0.5f, line);
                 break;
             default:
                 break;

@@ -975,25 +975,19 @@ final class Templates {
         ln(14f, gridY(24), 156f, gridY(24), box);
         markNow(d, 145f);
 
-        labelBox(172f, 108f, rxx, 127f, "OBJETIVOS DEL DIA");
-        for (int k = 0; k < 3; k++) {
-            text((k + 1) + ".", 173f, gridY(k + 1) - 5f, 11f, false, Paint.Align.LEFT,
-                    Color.BLACK);
-            hline(192f, rxx, gridY(k + 1));
-        }
         int rows = 11;
         int n = tasks == null ? 0 : tasks.length;
-        labelBox(172f, gridY(4), rxx, gridY(4) + 19f, "TO DO MASTER - PENDIENTES");
+        labelBox(172f, 108f, rxx, 127f, "TO DO MASTER - PENDIENTES");
         if (n > rows) {
-            text("+ " + (n - rows) + " m\u00e1s  >", rxx - 8f, gridY(4) + 13f, 10f, false,
+            text("+ " + (n - rows) + " m\u00e1s  >", rxx - 8f, 108f + 13f, 10f, false,
                     Paint.Align.RIGHT, Color.BLACK);
-            link(rxx - 90f, gridY(4), rxx, gridY(4) + 19f, PageRef.todo(1));
+            link(rxx - 90f, 108f, rxx, 127f, PageRef.todo(1));
         }
         for (int r = 0; r < rows; r++) {
-            taskLine(r < n ? tasks[r] : null, 173f, rxx, 6 + r, 56f);
+            taskLine(r < n ? tasks[r] : null, 173f, rxx, 1 + r, 56f);
         }
-        labelBox(172f, gridY(17), rxx, gridY(17) + 19f, "NOTAS RAPIDAS");
-        for (int j = 19; gridY(j) <= 886f; j++) {
+        labelBox(172f, gridY(12), rxx, gridY(12) + 19f, "NOTAS RAPIDAS");
+        for (int j = 14; gridY(j) <= 886f; j++) {
             hline(172f, rxx, gridY(j));
         }
     }

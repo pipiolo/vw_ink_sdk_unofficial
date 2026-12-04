@@ -56,6 +56,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
         /** Reabre una tarea completada (desde la hoja de completadas). */
         void onReopenTask(long taskId);
+
+        /** Sube (-1) o baja (+1) una tarea en el To Do Master. */
+        void onMoveTask(long taskId, int dir);
     }
 
     private static final int DIRTY_PAD_PX = 24;
@@ -1155,7 +1158,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (h == null) {
             return;
         }
-        if (h.taskId >= 0L) {
+        if (h.taskId >= 0L && h.move != 0) {
+            if (listener != null) {
+                listener.onMoveTask(h.taskId, h.move);
+            }
+        } else if (h.taskId >= 0L) {
             if (listener != null) {
                 if (ref != null && ref.kind == PageRef.Kind.DONE) {
                     listener.onReopenTask(h.taskId);

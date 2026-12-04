@@ -1045,6 +1045,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     redrawLocked();
                     drawPendingOverlay();
                     dirty.set(0, 0, getWidth(), getHeight());
+                    // y, cuando la sesion de tinta del lazo ya ha terminado, se refresca la zona (por si el panel no lo pinto)
+                    main.postDelayed(showMenuRunnable, 700L);
                 }
             } else {
                 dirty.setEmpty();

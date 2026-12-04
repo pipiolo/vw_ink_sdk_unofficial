@@ -57,7 +57,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         /** Reabre una tarea completada (desde la hoja de completadas). */
         void onReopenTask(long taskId);
 
-        /** Sube (-1) o baja (+1) una tarea en el To Do Master. */
+        /** Mueve una tarea del To Do Master tantos puestos (negativo = sube). */
         void onMoveTask(long taskId, int dir);
     }
 
@@ -1059,6 +1059,27 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         notifyState();
     }
 
+    /** Arrastre de una tarea del To Do: la mueve tantos puestos como filas haya recorrido el dedo. */
+    private boolean dragRow(float x, float y, float dy) {
+        Hotspot drag = null;
+        synchronized (lock) {
+            for (Hotspot h : hotspots) {
+                if (h.move == Hotspot.DRAG && h.contains(x, y)) {
+                    drag = h;
+                    break;
+                }
+            }
+        }
+        if (drag == null) {
+            return false;
+        }
+        int steps = Math.round(dy / (TodoLayout.ROW_H * scale));
+        if (steps != 0 && listener != null) {
+            listener.onMoveTask(drag.taskId, steps);
+        }
+        return true;
+    }
+
     /** Quita la seleccion pendiente y repinta (hilo principal). */
     private void clearPending() {
         synchronized (lock) {
@@ -1158,6 +1179,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (h == null) {
             return;
         }
+        if (h.move == Hotspot.DRAG) {
+            return; // solo sirve para arrastrar
+        }
         if (h.taskId >= 0L && h.move != 0) {
             if (listener != null) {
                 listener.onMoveTask(h.taskId, h.move);
@@ -1240,6 +1264,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (ax < tapSlop && ay < tapSlop) {
                 handleTap(e.getX(), e.getY());
                 performClick();
+            } else if (ay >= tapSlop * 2f && ay > ax * 1.5f && ref != null
+                    && ref.kind == PageRef.Kind.TODO && dragRow(downX, downY, dy)) {
+                // arrastre vertical de una tarea: ya movida
             } else if (ax >= swipeMin && ax > ay * 1.5f) {
                 swipe(dx < 0f, true);
             }

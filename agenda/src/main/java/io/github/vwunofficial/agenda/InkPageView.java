@@ -1567,6 +1567,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    private boolean outsideGesture;
+    private long outsideLastMs;
     private boolean placeFinishPending;
     private final Rect placeZone = new Rect();
 

@@ -177,7 +177,7 @@ final class Hotspot {
     final int toggle;     // indice de casilla manual, -1 si no lo es
     final long taskId;    // casilla de una tarea (completarla), -1 si no lo es
     final int move;       // 0 = no; -1 / +1 = subir / bajar un puesto; DRAG = fila arrastrable
-    static final int DRAG = 99;
+    static final int DRAG = 100; // DRAG + indice de fila
 
     Hotspot(RectF rect, PageRef target, int toggle, long taskId) {
         this.rect = rect;
@@ -1112,28 +1112,15 @@ final class Templates {
             ln(40f, top + 12f, rx(), top + 12f, thin);
             Task t = tasks != null && k < tasks.length ? tasks[k] : null;
             if (t != null) {
-                float ax = rx() - DATE_W - 34f; // flechas para ordenar a mano
-                drawTask(t, 40f, top + 12f, ax - 44f - 4f);
+                float ax = rx() - DATE_W;
+                drawTask(t, 40f, top + 12f, ax - 44f);
                 taskDate(t, top + 10f);
                 taskSpot(2f, top - 12f, 46f, top + 20f, t.id);
-                Path up = new Path();
-                up.moveTo(ax + 8f, top + 1f);
-                up.lineTo(ax + 15f, top + 11f);
-                up.lineTo(ax + 1f, top + 11f);
-                Path dn = new Path();
-                dn.moveTo(ax + 1f, top + 13f);
-                dn.lineTo(ax + 15f, top + 13f);
-                dn.lineTo(ax + 8f, top + 23f);
-                fillP.setColor(0xFF000000);
-                c.drawPath(up, fillP);
-                c.drawPath(dn, fillP);
-                moveSpot(ax - 4f, top - 8f, ax + 20f, top + 12f, t.id, -1);
-                moveSpot(ax - 4f, top + 12f, ax + 20f, top + 28f, t.id, 1);
                 PageRef origin = PageRef.fromKey(t.originKey);
                 if (origin != null) {
-                    link(48f, top - 10f, ax - 4f, top + 14f, origin);
+                    link(48f, top - 10f, ax, top + 14f, origin);
                 }
-                moveSpot(2f, top - 12f, rx(), top + 20f, t.id, Hotspot.DRAG); // al final: menos prioridad
+                moveSpot(2f, top - 12f, rx(), top + 20f, t.id, Hotspot.DRAG + k); // al final: menos prioridad
             } else {
                 if ((checks & (1L << k)) != 0L) {
                     c.drawLine(17f, top + 3f, 22f, top + 9f, chev);

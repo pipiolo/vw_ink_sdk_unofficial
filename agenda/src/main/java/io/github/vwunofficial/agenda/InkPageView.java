@@ -1013,7 +1013,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     String penDiagnostics() {
-        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n" + refreshDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag;
+        return penDiag + "\n\nLAZO (\u00faltimo)\n" + lassoDiag + "\n" + refreshDiag + "\n\nEventos de Android: " + sysDiag + "\nTeclas: " + keyDiag
+                + "\nHover (lapiz en el aire): " + hoverEvents + " eventos, " + hoverWithButton
+                + " con boton, ultimo estado de botones " + hoverLastButtons;
     }
 
     /** Boton del lapiz segun los eventos normales de Android (toque o lapiz en el aire). */
@@ -1223,6 +1225,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     if (ovEarly != null) {
                         dirty.union(ovEarly);
                     }
+                    controller.requestFlush(); // al panel ya, con el lapiz todavia apoyado
                 }
             }
             lastX = e.x;

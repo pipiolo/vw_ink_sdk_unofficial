@@ -161,7 +161,24 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private final Runnable menuFallbackRunnable = new Runnable() {
         @Override
         public void run() {
-            refreshMenuNow("por temporizador (3 s)");
+            refreshMenuNow("por temporizador (6 s)");
+        }
+    };
+    private volatile long menuShownMs;
+    private volatile long lastHoverMs;
+    // el lapiz esta fuera cuando dejan de llegar eventos de hover: entonces se refresca
+    private final Runnable menuWatchRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!menuNeedsRefresh) {
+                return;
+            }
+            long now = System.currentTimeMillis();
+            if (now - menuShownMs > 300L && now - lastHoverMs > 350L) {
+                refreshMenuNow("sin se\u00f1al del l\u00e1piz");
+            } else {
+                main.postDelayed(this, 100L);
+            }
         }
     };
 
@@ -955,6 +972,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
         menuNeedsRefresh = false;
         main.removeCallbacks(menuFallbackRunnable);
+        main.removeCallbacks(menuWatchRunnable);
         boolean show;
         synchronized (lock) {
             show = menuMode != 0;
@@ -969,6 +987,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     public boolean onGenericMotionEvent(MotionEvent e) {
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             noteButtons(e);
+            lastHoverMs = System.currentTimeMillis();
             if (menuNeedsRefresh && e.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) {
                 main.postDelayed(new Runnable() {
                     @Override
@@ -1077,8 +1096,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     // sin esperar a otro toque (la curva del lazo desaparece y sale el menu)
                     menuMode = 1;
                     menuNeedsRefresh = true;
+                    menuShownMs = System.currentTimeMillis();
+                    lastHoverMs = menuShownMs;
                     main.removeCallbacks(menuFallbackRunnable);
-                    main.postDelayed(menuFallbackRunnable, 3000L);
+                    main.postDelayed(menuFallbackRunnable, 6000L);
+                    main.removeCallbacks(menuWatchRunnable);
+                    main.postDelayed(menuWatchRunnable, 100L);
                     redrawLocked();
                     Rect ov = drawPendingOverlay();
                     // zona pequena (como el borrador): curva del lazo + seleccion + menu

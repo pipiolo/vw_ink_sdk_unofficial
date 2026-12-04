@@ -175,9 +175,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 return;
             }
             long now = System.currentTimeMillis();
-            // con eventos de hover: en cuanto callan 0,35 s el lapiz se ha apartado; sin ellos, a los 2,5 s
-            boolean gone = menuHoverCount > 0 ? now - lastHoverMs > 350L : now - menuShownMs > 2500L;
-            if (now - menuShownMs > 300L && gone) {
+            // con eventos de hover: en cuanto callan 1,1 s el lapiz se ha apartado; sin ellos, a los 2,5 s
+            // el panel ignora el refresco hasta ~1 s despues de levantar el lapiz (a 0,26 s fallo, a ~1 s funciono)
+            boolean gone = menuHoverCount > 0 ? now - lastHoverMs > 1100L : now - menuShownMs > 2500L;
+            if (now - menuShownMs > 1200L && gone) {
                 refreshMenuNow("sin se\u00f1al del l\u00e1piz");
             } else {
                 main.postDelayed(this, 100L);
@@ -1009,7 +1010,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     public void run() {
                         refreshMenuNow("al salir el l\u00e1piz");
                     }
-                }, 200L);
+                }, 1000L);
             }
         }
         return super.onGenericMotionEvent(e);

@@ -1556,6 +1556,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     private boolean placedGesture;
+    private boolean outsideGesture;
 
     private Rect placeEvent(ViwoodsInkEvent e) {
         dirty.setEmpty();
@@ -2263,6 +2264,19 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             }
             penDiag = "Herramienta: " + event.toolType + " (2 = l\u00e1piz)\nBot\u00f3n (estado): "
                     + event.buttonState + "\nBot\u00f3n (acci\u00f3n): " + event.actionButton;
+            // un toque del lapiz fuera de la hoja (la barra de botones) no es escritura ni lazo:
+            // lo atiende Android, y aqui no debe borrar la seleccion ni dejar trazos
+            boolean inside = event.x >= 0 && event.y >= 0 && event.x < getWidth() && event.y < getHeight();
+            if (event.actionType == ViwoodsInkAction.DOWN) {
+                outsideGesture = !inside;
+            }
+            if (outsideGesture) {
+                if (event.isUpOrCancel()) {
+                    outsideGesture = false;
+                }
+                dirty.setEmpty();
+                return dirty;
+            }
             if (event.actionType == ViwoodsInkAction.DOWN) {
                 penDownMs = System.currentTimeMillis();
             }

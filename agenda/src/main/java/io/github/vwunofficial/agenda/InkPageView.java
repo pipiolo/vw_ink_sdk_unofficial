@@ -138,6 +138,13 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private boolean eraserEnabled = true;
     private float lassoDist;
     private List<Stroke> pendingSel;
+    // modo "colocar" (mover o pegar): la escritura normalizada se deja donde se toque con el lapiz
+    private List<Stroke> placeStrokes;
+    private float placeW;
+    private float placeH;
+    private List<Stroke> placeOrigin; // trazos a quitar al colocar (mover); null si es pegar
+    private float placeDownX = Float.NaN;
+    private float placeDownY = Float.NaN;
     private static final long PENDING_DELAY_MS = 200L;
     // medidas del ultimo lazo (para el cuadro de diagnostico)
     private int lassoPts;
@@ -413,6 +420,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (!isProtected((Stroke) h[0], pt)) {
                 strokes.remove((Stroke) h[0]);
             }
+        } else if (h.length == 3) {
+            // mover / pegar: se quitan los trazos colocados y vuelven los que se habian quitado
+            strokes.removeAll((ArrayList<Stroke>) h[0]);
+            ArrayList<Stroke> rs = (ArrayList<Stroke>) h[1];
+            ArrayList<Integer> ri = (ArrayList<Integer>) h[2];
+            for (int i = 0; i < rs.size(); i++) {
+                strokes.add(Math.min(ri.get(i), strokes.size()), rs.get(i));
+            }
         } else {
             ArrayList<Stroke> rs = (ArrayList<Stroke>) h[0];
             ArrayList<Integer> ri = (ArrayList<Integer>) h[1];
@@ -519,6 +534,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             current = null;
             strokeActive = false;
             pendingSel = null;
+            if (placeOrigin != null) { // un "mover" no sobrevive al cambio de hoja; un "pegar" si
+                placeOrigin = null;
+                placeStrokes = null;
+            }
             main.removeCallbacks(showPendingRunnable);
             redrawLocked();
         }
@@ -1037,6 +1056,192 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    // ------------------------------------------------------------------ acciones del lazo
+
+    /** Trazos de la seleccion que no son escritura de una tarea (esos no se tocan). Bajo lock. */
+    private List<Stroke> editableSelection() {
+        List<Stroke> out = new ArrayList<>();
+        if (pendingSel == null) {
+            return out;
+        }
+        List<Task> pt = protectedTasks();
+        for (Stroke s : pendingSel) {
+            if (strokes.contains(s) && !isProtected(s, pt)) {
+                out.add(s);
+            }
+        }
+        return out;
+    }
+
+    /** Borra la escritura seleccionada. Devuelve cuantos trazos se han quitado. */
+    int deleteSelection() {
+        int n;
+        boolean empty;
+        synchronized (lock) {
+            List<Stroke> sel = editableSelection();
+            ArrayList<Stroke> rs = new ArrayList<>();
+            ArrayList<Integer> ri = new ArrayList<>();
+            for (int i = 0; i < strokes.size(); i++) {
+                if (sel.contains(strokes.get(i))) {
+                    rs.add(strokes.get(i));
+                    ri.add(i);
+                }
+            }
+            n = rs.size();
+            pendingSel = null;
+            if (n > 0) {
+                for (int i = strokes.size() - 1; i >= 0; i--) {
+                    if (rs.contains(strokes.get(i))) {
+                        strokes.remove(i);
+                    }
+                }
+                hist.add(new Object[] {rs, ri});
+            }
+            redrawLocked();
+            empty = strokes.isEmpty() && checks == 0L;
+        }
+        if (n > 0) {
+            if (empty) {
+                dropEmptyPage();
+            } else {
+                scheduleSave();
+                notifyState();
+            }
+        }
+        return n;
+    }
+
+    /** Copia la seleccion (normalizada) y la deja de seleccionar. null si no hay seleccion. */
+    Task copySelection() {
+        synchronized (lock) {
+            if (pendingSel == null || pendingSel.isEmpty()) {
+                return null;
+            }
+            Task clip = Task.fromStrokes(0L, pendingSel, "", 0L);
+            pendingSel = null;
+            redrawLocked();
+            return clip;
+        }
+    }
+
+    /** Levanta la seleccion para colocarla donde se toque. false si no hay nada movible. */
+    boolean beginMove() {
+        synchronized (lock) {
+            List<Stroke> sel = editableSelection();
+            if (sel.isEmpty()) {
+                return false;
+            }
+            Task clip = Task.fromStrokes(0L, sel, "", 0L);
+            placeStrokes = clip.strokes;
+            placeW = clip.w;
+            placeH = clip.h;
+            placeOrigin = sel;
+            placeDownX = Float.NaN;
+            pendingSel = null;
+            redrawLocked();
+            return true;
+        }
+    }
+
+    /** Prepara pegar lo copiado: se colocara donde se toque con el lapiz. */
+    void beginPaste(Task clip) {
+        synchronized (lock) {
+            pendingSel = null;
+            placeStrokes = clip.strokes;
+            placeW = clip.w;
+            placeH = clip.h;
+            placeOrigin = null;
+            placeDownX = Float.NaN;
+            redrawLocked();
+        }
+    }
+
+    boolean isPlacing() {
+        synchronized (lock) {
+            return placeStrokes != null;
+        }
+    }
+
+    void cancelPlace() {
+        synchronized (lock) {
+            placeStrokes = null;
+            placeOrigin = null;
+        }
+    }
+
+    private Rect placeEvent(ViwoodsInkEvent e) {
+        dirty.setEmpty();
+        if (e.actionType == ViwoodsInkAction.DOWN || Float.isNaN(placeDownX)) {
+            placeDownX = e.x;
+            placeDownY = e.y;
+        }
+        if (e.isUpOrCancel()) {
+            final float tx = e.x;
+            final float ty = e.y;
+            boolean tap = Math.hypot(tx - placeDownX, ty - placeDownY) <= tapSlop * 2f;
+            placeDownX = Float.NaN;
+            if (tap) {
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        placeAt((tx - offX) / scale, ty / scale);
+                    }
+                });
+            }
+        }
+        return dirty;
+    }
+
+    /** Deja la escritura (movida o pegada) centrada en el punto, en unidades de pagina. */
+    private void placeAt(float cx, float cy) {
+        boolean empty;
+        synchronized (lock) {
+            if (placeStrokes == null) {
+                return;
+            }
+            float ox = Math.max(0f, Math.min(pageW - placeW, cx - placeW / 2f));
+            float oy = Math.max(0f, Math.min(StrokeRenderer.PAGE_H - placeH, cy - placeH / 2f));
+            ArrayList<Stroke> added = new ArrayList<>();
+            for (Stroke s : placeStrokes) {
+                float[] p = new float[s.count * 3];
+                for (int i = 0; i < s.count; i++) {
+                    p[i * 3] = s.pts[i * 3] + ox;
+                    p[i * 3 + 1] = s.pts[i * 3 + 1] + oy;
+                    p[i * 3 + 2] = s.pts[i * 3 + 2];
+                }
+                added.add(new Stroke(p, s.count));
+            }
+            ArrayList<Stroke> rs = new ArrayList<>();
+            ArrayList<Integer> ri = new ArrayList<>();
+            if (placeOrigin != null) {
+                for (int i = 0; i < strokes.size(); i++) {
+                    if (placeOrigin.contains(strokes.get(i))) {
+                        rs.add(strokes.get(i));
+                        ri.add(i);
+                    }
+                }
+                for (int i = strokes.size() - 1; i >= 0; i--) {
+                    if (rs.contains(strokes.get(i))) {
+                        strokes.remove(i);
+                    }
+                }
+            }
+            strokes.addAll(added);
+            hist.add(new Object[] {added, rs, ri});
+            placeStrokes = null;
+            placeOrigin = null;
+            redrawLocked();
+            empty = strokes.isEmpty() && checks == 0L;
+        }
+        if (empty) {
+            dropEmptyPage();
+        } else {
+            scheduleSave();
+            pushFullRefresh();
+            notifyState();
+        }
+    }
+
     /** Devuelve la seleccion pendiente (o null), la olvida y repinta el bitmap sin la curva del lazo. */
     List<Stroke> takePending() {
         List<Stroke> sel;
@@ -1376,6 +1581,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     m = 4;
                 }
                 penMode = m;
+            }
+            if (placeStrokes != null && ref != null && ref.inkable()) {
+                return placeEvent(event);
             }
             if (ref != null && ref.inkable()) {
                 if (penMode == 1 || lassoMode) {

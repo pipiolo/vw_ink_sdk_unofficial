@@ -627,6 +627,17 @@ public final class MainActivity extends Activity
         lp.leftMargin = inkView.getLeft() + Math.round(r[0]) - pad;
         lp.topMargin = inkView.getTop() + Math.round(r[1]) - pad;
         rootLayout.addView(ctxMenu, lp);
+        // el panel E Ink no siempre repinta solo una vista nueva justo tras el lapiz: se refresca
+        // como el boton Refresco, un instante despues (solo si el menu sigue ahi)
+        final LinearLayout shown = ctxMenu;
+        shown.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (ctxMenu == shown) {
+                    inkView.fullRefresh(restoreMode);
+                }
+            }
+        }, 700L);
     }
 
     @Override

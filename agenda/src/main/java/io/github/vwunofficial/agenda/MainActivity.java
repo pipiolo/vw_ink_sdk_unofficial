@@ -37,6 +37,9 @@ public final class MainActivity extends Activity
     private IconButton clearButton;
     private LinearLayout menuBar;
     private LinearLayout settingsRow;
+    private LinearLayout selRow;
+    private IconButton pasteButton;
+    private Task clip;
     private IconButton autoButton;
     private IconButton modeButton;
     private IconButton lassoButton;
@@ -364,6 +367,102 @@ public final class MainActivity extends Activity
         setLp.topMargin = cell;
         root.addView(settingsRow, setLp);
 
+        // Acciones del lazo: tarea, borrar, mover, copiar, pegar.
+        selRow = new LinearLayout(this);
+        selRow.setOrientation(LinearLayout.HORIZONTAL);
+        selRow.setBackground(panel());
+        selRow.setGravity(Gravity.CENTER_VERTICAL);
+        selRow.setPadding(8, 6, 8, 6);
+        IconButton b;
+        b = icon(IconButton.TASK, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                createTaskFromLasso();
+            }
+        });
+        b.setCaption("Tarea");
+        selRow.addView(b, cellParams());
+        b = icon(IconButton.TRASH, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!inkView.hasPending()) {
+                    Toast.makeText(MainActivity.this, "Haz primero un lazo alrededor de lo escrito",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                int n = inkView.deleteSelection();
+                if (n == 0) {
+                    Toast.makeText(MainActivity.this, "Esa escritura es una tarea y no se borra",
+                            Toast.LENGTH_SHORT).show();
+                }
+                inkView.fullRefresh(restoreMode);
+            }
+        });
+        b.setCaption("Borrar");
+        selRow.addView(b, cellParams());
+        b = icon(IconButton.MOVE, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (inkView.beginMove()) {
+                    Toast.makeText(MainActivity.this, "Toca con el l\u00e1piz donde quieres dejarlo",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(MainActivity.this, "Haz primero un lazo alrededor de lo escrito",
+                            Toast.LENGTH_SHORT).show();
+                }
+                inkView.fullRefresh(restoreMode);
+            }
+        });
+        b.setCaption("Mover");
+        selRow.addView(b, cellParams());
+        b = icon(IconButton.COPY, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Task c = inkView.copySelection();
+                if (c == null) {
+                    Toast.makeText(MainActivity.this, "Haz primero un lazo alrededor de lo escrito",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                clip = c;
+                Toast.makeText(MainActivity.this, "Copiado", Toast.LENGTH_SHORT).show();
+                updateLassoButton();
+                inkView.fullRefresh(restoreMode);
+            }
+        });
+        b.setCaption("Copiar");
+        selRow.addView(b, cellParams());
+        pasteButton = icon(IconButton.PASTE, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (clip == null) {
+                    Toast.makeText(MainActivity.this, "No hay nada copiado", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                inkView.beginPaste(clip);
+                Toast.makeText(MainActivity.this, "Toca con el l\u00e1piz donde quieres pegarlo",
+                        Toast.LENGTH_LONG).show();
+                inkView.fullRefresh(restoreMode);
+            }
+        });
+        pasteButton.setCaption("Pegar");
+        selRow.addView(pasteButton, cellParams());
+        b = icon(IconButton.CROSS, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.cancelPlace();
+                cancelLasso();
+            }
+        });
+        b.setCaption("Cancelar");
+        selRow.addView(b, cellParams());
+        selRow.setVisibility(View.GONE);
+        FrameLayout.LayoutParams selLp = new FrameLayout.LayoutParams(
+                (int) (660 * d), FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        selLp.topMargin = cell;
+        root.addView(selRow, selLp);
+
         // Selector de espesores (sale a la derecha del boli o del resaltador).
         levelBar = new LinearLayout(this);
         levelBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -503,6 +602,7 @@ public final class MainActivity extends Activity
         }
         boolean changed = !page.equals(shown);
         if (changed && lassoOn) {
+            inkView.cancelPlace();
             lassoOn = false;
             taskMode = false;
             inkView.setLassoMode(false);
@@ -707,6 +807,9 @@ public final class MainActivity extends Activity
         boolean hadPending = inkView.hasPending();
         lassoOn = on;
         taskMode = on && task;
+        if (!on || task) {
+            inkView.cancelPlace();
+        }
         inkView.setLassoMode(on);
         updateLassoButton();
         if (hadPending && (!on || !task)) {
@@ -753,6 +856,12 @@ public final class MainActivity extends Activity
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
         cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
+        boolean sel = lassoOn && !taskMode;
+        selRow.setVisibility(sel ? View.VISIBLE : View.GONE);
+        if (sel) {
+            settingsRow.setVisibility(View.GONE);
+        }
+        pasteButton.setActive(clip != null);
     }
 
     private void updateRefreshButtons() {

@@ -1009,6 +1009,7 @@ final class Templates {
         if (origin != null) {
             link(x0 + 36f, y - 30f, x1 - dateW, y, origin);
         }
+        moveSpot(x0 - 8f, y - 30f, x1, y + 1f, t.id, Hotspot.DRAG + (j - 1)); // arrastrar para ordenar
     }
 
     /** Dia con las tareas pendientes del To Do Master (las mas antiguas primero). */

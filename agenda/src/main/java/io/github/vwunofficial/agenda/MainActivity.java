@@ -51,6 +51,7 @@ public final class MainActivity extends Activity
     private int templateStyle;
     private LinearLayout levelBar;
     private LinearLayout actionBar;
+    private LinearLayout taskBar;
     private IconButton selCancel;
     private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
     private int cellPx;
@@ -232,6 +233,10 @@ public final class MainActivity extends Activity
         actionBar.setOrientation(LinearLayout.HORIZONTAL);
         actionBar.setBackground(panel());
         actionBar.setVisibility(View.GONE);
+        taskBar = new LinearLayout(this);
+        taskBar.setOrientation(LinearLayout.HORIZONTAL);
+        taskBar.setBackground(panel());
+        taskBar.setVisibility(View.GONE);
         selDelete = icon(IconButton.TRASH, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -266,16 +271,14 @@ public final class MainActivity extends Activity
                 createTaskFromLasso();
             }
         });
-        okButton.setVisibility(View.GONE);
-        menuBar.addView(okButton, barParams(cell));
+        taskBar.addView(okButton, iconParams(cell, 0f));
         cancelButton = icon(IconButton.CROSS, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 cancelAndPen();
             }
         });
-        cancelButton.setVisibility(View.GONE);
-        menuBar.addView(cancelButton, barParams(cell));
+        taskBar.addView(cancelButton, iconParams(cell, 0f));
         menuBar.addView(separator(), sepParams());
         menuBar.addView(icon(IconButton.REFRESH, new View.OnClickListener() {
             @Override
@@ -412,6 +415,9 @@ public final class MainActivity extends Activity
                 FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
         // Fila de acciones del lazo (Borrar, Mover, Copiar, Cancelar): bajo el boton de lazo, como los espesores.
         root.addView(actionBar, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
+        // Fila del modo tarea (OK, Cancelar): bajo el boton de tarea.
+        root.addView(taskBar, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
 
         updateRefreshButtons();
@@ -871,36 +877,53 @@ public final class MainActivity extends Activity
         hlButton.setActive(!lassoOn && toolMode == 3);
         lassoButton.setActive(lassoOn && !taskMode);
         taskButton.setActive(taskMode);
-        okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
         boolean showSel = !taskMode && (lassoOn || sideHold || selPending);
-        cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
-        showActionRow(showSel);
+        showRows(showSel, taskMode);
         inkView.setBarMenu(showSel);
     }
 
-    /** Fila de acciones del lazo bajo el boton de lazo; la barra superior no cambia nunca de forma. */
-    private void showActionRow(boolean show) {
-        if (!show) {
-            if (actionBar.getVisibility() != View.GONE) {
-                actionBar.setVisibility(View.GONE);
-            }
+    /** Filas de acciones bajo su boton (lazo o tarea); la barra superior no cambia nunca de forma. */
+    private void showRows(boolean sel, boolean task) {
+        placeRow(actionBar, lassoButton, 4, sel);
+        placeRow(taskBar, taskButton, 2, task);
+        // los toques del lapiz sobre la fila visible los atiende Android (nunca hay dos filas a la vez)
+        if (sel) {
+            inkView.setUiRect(rowRect(actionBar, 4));
+        } else if (task) {
+            inkView.setUiRect(rowRect(taskBar, 2));
+        } else {
             inkView.setUiRect(null);
+        }
+    }
+
+    private void placeRow(LinearLayout row, IconButton anchor, int cells, boolean show) {
+        if (!show) {
+            if (row.getVisibility() != View.GONE) {
+                row.setVisibility(View.GONE);
+            }
             return;
         }
-        int w = cellPx * 4;
-        int rootW = ((View) actionBar.getParent()).getWidth();
-        int left = lassoButton.getLeft() + menuBar.getLeft();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) row.getLayoutParams();
+        lp.leftMargin = rowLeft(row, anchor, cells);
+        lp.topMargin = cellPx;
+        row.setLayoutParams(lp);
+        row.setVisibility(View.VISIBLE);
+    }
+
+    private int rowLeft(LinearLayout row, IconButton anchor, int cells) {
+        int w = cellPx * cells;
+        int rootW = ((View) row.getParent()).getWidth();
+        int left = anchor.getLeft() + menuBar.getLeft();
         if (rootW > 0 && left + w > rootW) {
             left = rootW - w;
         }
-        left = Math.max(0, left);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) actionBar.getLayoutParams();
-        lp.leftMargin = left;
-        lp.topMargin = cellPx;
-        actionBar.setLayoutParams(lp);
-        actionBar.setVisibility(View.VISIBLE);
-        // coordenadas de la hoja: empieza justo bajo la barra superior
-        inkView.setUiRect(new android.graphics.Rect(left, 0, left + w, cellPx));
+        return Math.max(0, left);
+    }
+
+    /** Zona de la fila en coordenadas de la hoja (empieza justo bajo la barra superior). */
+    private android.graphics.Rect rowRect(LinearLayout row, int cells) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) row.getLayoutParams();
+        return new android.graphics.Rect(lp.leftMargin, 0, lp.leftMargin + cellPx * cells, cellPx);
     }
 
     private void updateRefreshButtons() {

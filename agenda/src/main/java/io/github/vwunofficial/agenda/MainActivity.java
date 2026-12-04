@@ -599,7 +599,11 @@ public final class MainActivity extends Activity
             return;
         }
         taskStore.add(sel, current.key());
-        inkView.redraw();
+        if (Templates.styleUsesTasks(templateStyle)) {
+            inkView.refreshPage();
+        } else {
+            inkView.redraw();
+        }
         Toast.makeText(this, "Tarea a\u00f1adida al To Do", Toast.LENGTH_SHORT).show();
         setLasso(false, false);
         inkView.fullRefresh(restoreMode);
@@ -789,7 +793,8 @@ public final class MainActivity extends Activity
             PageRef[] refs = {PageRef.day(today), PageRef.week(today)};
             for (PageRef r : refs) {
                 Bitmap bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
-                t.draw(new Canvas(bmp), tw, th, r, today, 1, new HashSet<LocalDate>(), 0L, null);
+                t.draw(new Canvas(bmp), tw, th, r, today, 1, new HashSet<LocalDate>(), 0L,
+                        Templates.styleUsesTasks(st) ? taskStore.pending().toArray(new Task[0]) : null);
                 ImageView iv = new ImageView(this);
                 iv.setImageBitmap(bmp);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(tw, th);

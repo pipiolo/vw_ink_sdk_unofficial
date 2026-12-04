@@ -491,9 +491,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             return;
         }
         PageData pd = store.load(ref.key());
+        boolean listTasks = (ref.kind == PageRef.Kind.DAY || ref.kind == PageRef.Kind.WEEK)
+                && Templates.styleUsesTasks(templates.style());
         todoTasks = ref.kind == PageRef.Kind.TODO
                 ? TodoLayout.assign(ref.n, taskStore.pending(), occupancy())
-                : ref.kind == PageRef.Kind.DONE ? taskStore.doneSheet(ref.n) : null;
+                : ref.kind == PageRef.Kind.DONE ? taskStore.doneSheet(ref.n)
+                : listTasks ? taskStore.pending().toArray(new Task[0]) : null;
         inkDays = (ref.kind == PageRef.Kind.YEAR || ref.kind == PageRef.Kind.MONTH)
                 ? store.daysWithInk() : Collections.<LocalDate>emptySet();
         synchronized (lock) {

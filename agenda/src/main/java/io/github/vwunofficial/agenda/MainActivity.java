@@ -38,6 +38,7 @@ public final class MainActivity extends Activity
     private LinearLayout menuBar;
     private LinearLayout settingsRow;
     private boolean selPending;
+    private boolean sideHold;
     private IconButton selDelete;
     private IconButton selMove;
     private IconButton selCopy;
@@ -634,6 +635,7 @@ public final class MainActivity extends Activity
     @Override
     public void onSelectionState(boolean has) {
         selPending = has;
+        updateLassoButton();
     }
 
     @Override
@@ -647,6 +649,23 @@ public final class MainActivity extends Activity
         }
         inkView.setLassoMode(false);
         updateLassoButton();
+    }
+
+    @Override
+    public void onSideButtonDown() {
+        // con el boton lateral pulsado las acciones del lazo salen ya en la barra, como con el lazo de la barra
+        if (!taskMode && !sideHold) {
+            sideHold = true;
+            updateLassoButton();
+        }
+    }
+
+    @Override
+    public void onSideButtonUp() {
+        if (sideHold) {
+            sideHold = false;
+            updateLassoButton();
+        }
     }
 
     @Override
@@ -837,7 +856,7 @@ public final class MainActivity extends Activity
         lassoButton.setActive(lassoOn && !taskMode);
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
-        boolean showSel = lassoOn && !taskMode;
+        boolean showSel = !taskMode && (lassoOn || sideHold || selPending);
         cancelButton.setVisibility(taskMode || showSel ? View.VISIBLE : View.GONE);
         int vis = showSel ? View.VISIBLE : View.GONE;
         selDelete.setVisibility(vis);

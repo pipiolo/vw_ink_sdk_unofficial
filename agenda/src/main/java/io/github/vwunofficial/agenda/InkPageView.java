@@ -69,6 +69,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         /** Una accion del lazo de la barra se ha ejecutado: se vuelve al boli (keepPlace: sigue el modo colocar). */
         void onLassoActionDone(boolean keepPlace);
 
+        /** El boton lateral del lapiz se ha pulsado (con el lapiz en el aire). */
+        void onSideButtonDown();
+
+        /** El boton lateral se ha soltado. */
+        void onSideButtonUp();
+
         /** Una pulsacion corta del boton lateral del lapiz (sin trazar): alterna el modo lazo. */
         void onSideButtonClick();
 
@@ -1074,9 +1080,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             long nowC = System.currentTimeMillis();
             if (sd && !prevSideDown) {
                 sideDownMs = nowC;
-            } else if (!sd && prevSideDown && penDownMs < sideDownMs && nowC - sideDownMs < 1500L
-                    && listener != null) {
-                listener.onSideButtonClick();
+                if (listener != null) {
+                    listener.onSideButtonDown();
+                }
+            } else if (!sd && prevSideDown && listener != null) {
+                if (penDownMs < sideDownMs && nowC - sideDownMs < 1500L) {
+                    listener.onSideButtonClick();
+                }
+                listener.onSideButtonUp();
             }
             prevSideDown = sd;
             hoverEvents++;

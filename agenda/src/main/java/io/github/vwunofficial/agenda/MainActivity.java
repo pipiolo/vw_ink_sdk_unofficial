@@ -237,6 +237,8 @@ public final class MainActivity extends Activity
         taskBar.setOrientation(LinearLayout.HORIZONTAL);
         taskBar.setBackground(panel());
         taskBar.setVisibility(View.GONE);
+        taskBar.setGravity(Gravity.CENTER_VERTICAL);
+        actionBar.setGravity(Gravity.CENTER_VERTICAL);
         selDelete = icon(IconButton.TRASH, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -289,8 +291,21 @@ public final class MainActivity extends Activity
         menuBar.addView(icon(IconButton.SETTINGS, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                settingsRow.setVisibility(settingsRow.getVisibility() == View.VISIBLE
-                        ? View.GONE : View.VISIBLE);
+                if (settingsRow.getVisibility() == View.VISIBLE) {
+                    settingsRow.setVisibility(View.GONE);
+                    return;
+                }
+                FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) settingsRow.getLayoutParams();
+                int rootW = ((View) settingsRow.getParent()).getWidth();
+                int sw = rowWidth(6);
+                int sl = v.getLeft() + menuBar.getLeft();
+                if (rootW > 0 && sl + sw > rootW) {
+                    sl = rootW - sw;
+                }
+                slp.leftMargin = Math.max(0, sl);
+                slp.topMargin = cellPx;
+                settingsRow.setLayoutParams(slp);
+                settingsRow.setVisibility(View.VISIBLE);
             }
         }), barParams(cell));
         clearButton = icon(IconButton.TRASH, new View.OnClickListener() {
@@ -300,13 +315,14 @@ public final class MainActivity extends Activity
             }
         });
         menuBar.addView(clearButton, barParams(cell));
+        interleaveSeparators(menuBar);
         FrameLayout.LayoutParams menuLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, cell, Gravity.TOP | Gravity.START);
         root.addView(menuBar, menuLp);
         View barLine = new View(this);
         barLine.setBackgroundColor(Color.BLACK);
         FrameLayout.LayoutParams lineLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, Math.max(2, (int) (1.5f * d)),
+                FrameLayout.LayoutParams.MATCH_PARENT, Math.max(1, (int) d),
                 Gravity.TOP | Gravity.START);
         lineLp.topMargin = cell - lineLp.height;
         root.addView(barLine, lineLp);
@@ -316,7 +332,6 @@ public final class MainActivity extends Activity
         settingsRow.setOrientation(LinearLayout.HORIZONTAL);
         settingsRow.setBackground(panel());
         settingsRow.setGravity(Gravity.CENTER_VERTICAL);
-        settingsRow.setPadding(8, 6, 8, 6);
         autoButton = icon(IconButton.S_AUTO, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -330,9 +345,10 @@ public final class MainActivity extends Activity
                 prefs.edit().putInt("autoEvery", autoEvery).apply();
                 pageChanges = 0;
                 updateRefreshButtons();
+                note(autoEvery == 0 ? "Refresco autom\u00e1tico: no" : "Refresco autom\u00e1tico cada " + autoEvery + " p\u00e1ginas");
             }
         });
-        settingsRow.addView(autoButton, cellParams());
+        settingsRow.addView(autoButton, iconParams(cell, 0f));
         modeButton = icon(IconButton.S_MODE, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -341,9 +357,10 @@ public final class MainActivity extends Activity
                 prefs.edit().putString("restoreMode", restoreMode.name()).apply();
                 inkView.setRestoreMode(restoreMode);
                 updateRefreshButtons();
+                note("Modo de vuelta: " + restoreMode.name());
             }
         });
-        settingsRow.addView(modeButton, cellParams());
+        settingsRow.addView(modeButton, iconParams(cell, 0f));
         sideButton = icon(IconButton.S_SIDE, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -351,6 +368,8 @@ public final class MainActivity extends Activity
                 prefs.edit().putInt("sideAction", sideAction).apply();
                 inkView.setSideAction(sideAction);
                 updateSideButton();
+                note(sideAction == 0 ? "Bot\u00f3n lateral: nada"
+                        : sideAction == 1 ? "Bot\u00f3n lateral: lazo" : "Bot\u00f3n lateral: resaltar");
             }
         });
         sideButton.setOnLongClickListener(new View.OnLongClickListener() {
@@ -373,34 +392,36 @@ public final class MainActivity extends Activity
                 return true;
             }
         });
-        settingsRow.addView(sideButton, cellParams());
+        settingsRow.addView(sideButton, iconParams(cell, 0f));
         eraserButton = icon(IconButton.S_ERASER, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 eraserOn = !eraserOn;
                 applyTool();
+                note(eraserOn ? "Borrador con el l\u00e1piz: s\u00ed" : "Borrador con el l\u00e1piz: no");
             }
         });
-        settingsRow.addView(eraserButton, cellParams());
+        settingsRow.addView(eraserButton, iconParams(cell, 0f));
         skipButton = icon(IconButton.S_SKIP, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 skipEmpty = !skipEmpty;
                 applyTool();
+                note(skipEmpty ? "Solo hojas escritas: s\u00ed" : "Solo hojas escritas: no");
             }
         });
-        settingsRow.addView(skipButton, cellParams());
+        settingsRow.addView(skipButton, iconParams(cell, 0f));
         IconButton templButton = icon(IconButton.S_TEMPL, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showTemplateDialog();
             }
         });
-        templButton.setCaption("Plantillas");
-        settingsRow.addView(templButton, cellParams());
+        settingsRow.addView(templButton, iconParams(cell, 0f));
+        interleaveSeparators(settingsRow);
         settingsRow.setVisibility(View.GONE);
         FrameLayout.LayoutParams setLp = new FrameLayout.LayoutParams(
-                (int) (660 * d), FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, cell,
                 Gravity.TOP | Gravity.START);
         setLp.leftMargin = 0;
         setLp.topMargin = cell;
@@ -411,6 +432,9 @@ public final class MainActivity extends Activity
         levelBar.setOrientation(LinearLayout.HORIZONTAL);
         levelBar.setBackground(panel());
         levelBar.setVisibility(View.GONE);
+        levelBar.setGravity(Gravity.CENTER_VERTICAL);
+        interleaveSeparators(actionBar);
+        interleaveSeparators(taskBar);
         root.addView(levelBar, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
         // Fila de acciones del lazo (Borrar, Mover, Copiar, Cancelar): bajo el boton de lazo, como los espesores.
@@ -776,12 +800,15 @@ public final class MainActivity extends Activity
             });
             t.setThick(i, hl);
             t.setActive(code == cur);
+            if (i > 0) {
+                levelBar.addView(separator(), sepParams());
+            }
             levelBar.addView(t, iconParams(cellPx, 0f));
         }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) levelBar.getLayoutParams();
         int rootW = ((View) levelBar.getParent()).getWidth();
         int left = anchor.getLeft() + menuBar.getLeft();
-        int barW = cellPx * order.length;
+        int barW = rowWidth(order.length);
         if (rootW > 0 && left + barW > rootW) {
             left = rootW - barW;
         }
@@ -806,9 +833,7 @@ public final class MainActivity extends Activity
         inkView.setTool(toolMode, penLevel, hlLevel, eraserOn);
         prefs.edit().putBoolean("skipEmpty", skipEmpty).apply();
         inkView.setSkipEmpty(skipEmpty);
-        skipButton.setCaption("Solo escritas");
         skipButton.setActive(skipEmpty);
-        eraserButton.setCaption("Borrador");
         eraserButton.setActive(eraserOn);
         penButton.setLevel(indexOf(PEN_ORDER, penLevel));
         hlButton.setLevel(indexOf(HL_ORDER, hlLevel));
@@ -868,8 +893,11 @@ public final class MainActivity extends Activity
     }
 
     private void updateSideButton() {
-        sideButton.setCaption(sideAction == 0 ? "Lateral: nada"
-                : sideAction == 1 ? "Lateral: lazo" : "Lateral: resaltar");
+        // sin texto en el boton: el valor se muestra en un aviso al tocar
+    }
+
+    private void note(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
     }
 
     private void updateLassoButton() {
@@ -911,7 +939,7 @@ public final class MainActivity extends Activity
     }
 
     private int rowLeft(LinearLayout row, IconButton anchor, int cells) {
-        int w = cellPx * cells;
+        int w = rowWidth(cells);
         int rootW = ((View) row.getParent()).getWidth();
         int left = anchor.getLeft() + menuBar.getLeft();
         if (rootW > 0 && left + w > rootW) {
@@ -923,12 +951,11 @@ public final class MainActivity extends Activity
     /** Zona de la fila en coordenadas de la hoja (empieza justo bajo la barra superior). */
     private android.graphics.Rect rowRect(LinearLayout row, int cells) {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) row.getLayoutParams();
-        return new android.graphics.Rect(lp.leftMargin, 0, lp.leftMargin + cellPx * cells, cellPx);
+        return new android.graphics.Rect(lp.leftMargin, 0, lp.leftMargin + rowWidth(cells), cellPx);
     }
 
     private void updateRefreshButtons() {
-        autoButton.setCaption(autoEvery == 0 ? "Auto: no" : "Auto: cada " + autoEvery);
-        modeButton.setCaption("Vuelta: " + restoreMode.name());
+        // sin texto en los botones: el valor se muestra en un aviso al tocar (ver los listeners)
     }
 
     private void confirmClear() {
@@ -1064,7 +1091,35 @@ public final class MainActivity extends Activity
     private View separator() {
         View v = new View(this);
         v.setBackgroundColor(Color.rgb(120, 120, 120));
+        v.setTag("sep");
         return v;
+    }
+
+    private int sepPx() {
+        return Math.max(1, (int) getResources().getDisplayMetrics().density);
+    }
+
+    /** Ancho de una fila de n botones cuadrados con un separador entre cada par. */
+    private int rowWidth(int cells) {
+        return cellPx * cells + sepPx() * Math.max(0, cells - 1);
+    }
+
+    /** Pone el mismo separador gris entre todos los iconos de una fila o barra. */
+    private void interleaveSeparators(LinearLayout row) {
+        java.util.ArrayList<View> items = new java.util.ArrayList<View>();
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View v = row.getChildAt(i);
+            if (v.getTag() == null) {
+                items.add(v);
+            }
+        }
+        row.removeAllViews();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) {
+                row.addView(separator(), sepParams());
+            }
+            row.addView(items.get(i), items.get(i).getLayoutParams());
+        }
     }
 
     private GradientDrawable barBackground() {

@@ -285,6 +285,17 @@ final class Templates {
         return st == 4;
     }
 
+    /** True si la escritura (unidades de pagina reales) cae dentro de la lista de tareas del estilo Tareas. */
+    static boolean inTaskList(PageRef.Kind kind, float minX, float minY, float maxX, float maxY) {
+        if (kind == PageRef.Kind.DAY) {
+            return minX >= 165f && minY >= 100f && maxY <= 490f;
+        }
+        if (kind == PageRef.Kind.WEEK) {
+            return minX >= 6f && maxX <= 262f && minY >= 100f && maxY <= 860f;
+        }
+        return false;
+    }
+
     int style() {
         return style;
     }
@@ -943,16 +954,41 @@ final class Templates {
 
     // ------------------------------------------------------------------ estilo "Tareas"
 
+    /** Tarea escrita directamente en la lista de esta misma hoja (estilo Tareas). */
+    static boolean bornInList(Task t, PageRef ref) {
+        return t.ox >= 0f && ref != null && ref.key().equals(t.originKey)
+                && inTaskList(ref.kind, t.ox, t.oy, t.ox + t.w, t.oy + t.h);
+    }
+
     /** Fila de una tarea pendiente apoyada en la linea j de la rejilla: casilla, escritura, fecha. */
-    private void taskLine(Task t, float x0, float x1, int j, float dateW) {
+    private void taskLine(PageRef here, Task t, float x0, float x1, int j, float dateW) {
         float y = gridY(j);
         hline(x0 + 24f, x1, y);
         rc(x0, y - 18f, x0 + 18f, y, box);
         if (t == null) {
             return;
         }
-        drawTask(t, x0 + 28f, y - 3f, x1 - dateW - (x0 + 28f), 30f);
+        boolean star = bornInList(t, here);
+        drawTask(t, x0 + 28f, y - 3f, x1 - dateW - (x0 + 28f) - (star ? 16f : 0f), 30f);
         taskDate(t, x1 - 2f, y - 3f);
+        if (star) {
+            float cx = x1 - dateW - 6f;
+            float cy = y - 13f;
+            Path sp = new Path();
+            for (int i = 0; i < 10; i++) {
+                double ang = -Math.PI / 2 + i * Math.PI / 5;
+                float rr = (i % 2 == 0) ? 6.5f : 2.7f;
+                float px = cx + (float) Math.cos(ang) * rr;
+                float py = cy + (float) Math.sin(ang) * rr;
+                if (i == 0) {
+                    sp.moveTo(px, py);
+                } else {
+                    sp.lineTo(px, py);
+                }
+            }
+            fillP.setColor(0xFF000000);
+            c.drawPath(sp, fillP);
+        }
         taskSpot(x0 - 8f, y - 30f, x0 + 34f, y + 1f, t.id);
         PageRef origin = PageRef.fromKey(t.originKey);
         if (origin != null) {
@@ -984,7 +1020,7 @@ final class Templates {
             link(rxx - 90f, 108f, rxx, 127f, PageRef.todo(1));
         }
         for (int r = 0; r < rows; r++) {
-            taskLine(r < n ? tasks[r] : null, 173f, rxx, 1 + r, 56f);
+            taskLine(ref, r < n ? tasks[r] : null, 173f, rxx, 1 + r, 56f);
         }
         labelBox(172f, gridY(12), rxx, gridY(12) + 19f, "NOTAS RAPIDAS");
         for (int j = 14; gridY(j) <= 886f; j++) {
@@ -1008,7 +1044,7 @@ final class Templates {
             link(lx1 - 90f, 108f, lx1, 127f, PageRef.todo(1));
         }
         for (int r = 0; r < rows; r++) {
-            taskLine(r < n ? tasks[r] : null, 14f, lx1, 1 + r, 54f);
+            taskLine(ref, r < n ? tasks[r] : null, 14f, lx1, 1 + r, 54f);
         }
         labelBox(rx0, 108f, rxx, 127f, "AGENDA DE LA SEMANA");
         for (int k = 0; k < 8; k++) {

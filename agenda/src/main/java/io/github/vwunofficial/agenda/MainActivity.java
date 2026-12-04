@@ -37,7 +37,9 @@ public final class MainActivity extends Activity
     private IconButton clearButton;
     private LinearLayout menuBar;
     private LinearLayout settingsRow;
-    private LinearLayout selRow;
+    private IconButton selDelete;
+    private IconButton selMove;
+    private IconButton selCopy;
     private boolean selPending;
     private IconButton autoButton;
     private IconButton modeButton;
@@ -223,6 +225,30 @@ public final class MainActivity extends Activity
             }
         });
         menuBar.addView(taskButton, barParams(cell));
+        selDelete = icon(IconButton.TRASH, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.lassoAction(IconButton.TRASH);
+            }
+        });
+        selDelete.setVisibility(View.GONE);
+        menuBar.addView(selDelete, barParams(cell));
+        selMove = icon(IconButton.MOVE, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.lassoAction(IconButton.MOVE);
+            }
+        });
+        selMove.setVisibility(View.GONE);
+        menuBar.addView(selMove, barParams(cell));
+        selCopy = icon(IconButton.COPY, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.lassoAction(IconButton.COPY);
+            }
+        });
+        selCopy.setVisibility(View.GONE);
+        menuBar.addView(selCopy, barParams(cell));
         okButton = icon(IconButton.CHECK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -234,6 +260,7 @@ public final class MainActivity extends Activity
         cancelButton = icon(IconButton.CROSS, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                inkView.cancelPlace();
                 cancelLasso();
             }
         });
@@ -365,36 +392,6 @@ public final class MainActivity extends Activity
         setLp.leftMargin = 0;
         setLp.topMargin = cell;
         root.addView(settingsRow, setLp);
-
-        // Acciones del lazo (iconos pequenos): visibles mientras el lazo esta activo.
-        selRow = new LinearLayout(this);
-        selRow.setOrientation(LinearLayout.HORIZONTAL);
-        selRow.setBackground(panel());
-        int sp = (int) (4 * d);
-        selRow.setPadding(sp, sp, sp, sp);
-        int[] selKinds = {IconButton.TASK, IconButton.TRASH, IconButton.MOVE, IconButton.COPY,
-                IconButton.CROSS};
-        for (final int k : selKinds) {
-            IconButton ib = icon(k, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (k == IconButton.CROSS) {
-                        inkView.cancelPlace();
-                        cancelLasso();
-                    } else {
-                        inkView.lassoAction(k);
-                    }
-                }
-            });
-            selRow.addView(ib, new LinearLayout.LayoutParams((int) (36 * d), (int) (36 * d)));
-        }
-        selRow.setVisibility(View.GONE);
-        FrameLayout.LayoutParams selLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.START);
-        selLp.leftMargin = (int) (8 * d);
-        selLp.topMargin = cell + (int) (4 * d);
-        root.addView(selRow, selLp);
 
         // Selector de espesores (sale a la derecha del boli o del resaltador).
         levelBar = new LinearLayout(this);
@@ -572,9 +569,6 @@ public final class MainActivity extends Activity
             if (levelBar.getVisibility() == View.VISIBLE) {
                 levelBar.invalidate();
             }
-            if (selRow.getVisibility() == View.VISIBLE) {
-                selRow.invalidate();
-            }
         }
     };
 
@@ -637,20 +631,6 @@ public final class MainActivity extends Activity
         createTaskFromLasso();
     }
 
-    private void publishSelRect() {
-        if (selRow.getVisibility() != View.VISIBLE) {
-            inkView.setUiRect(null);
-            return;
-        }
-        int[] a = new int[2];
-        int[] b = new int[2];
-        selRow.getLocationOnScreen(a);
-        inkView.getLocationOnScreen(b);
-        int x = a[0] - b[0];
-        int y = a[1] - b[1];
-        inkView.setUiRect(new android.graphics.Rect(x, y, x + selRow.getWidth(), y + selRow.getHeight()));
-    }
-
     @Override
     public void onSelectionState(boolean has) {
         if (selPending != has) {
@@ -661,23 +641,7 @@ public final class MainActivity extends Activity
 
     @Override
     public boolean onUiTap(float x, float y) {
-        if (selRow.getVisibility() != View.VISIBLE) {
-            return false;
-        }
-        int[] b = new int[2];
-        inkView.getLocationOnScreen(b);
-        float sx = x + b[0];
-        float sy = y + b[1];
-        for (int i = 0; i < selRow.getChildCount(); i++) {
-            View c = selRow.getChildAt(i);
-            int[] a = new int[2];
-            c.getLocationOnScreen(a);
-            if (sx >= a[0] && sx < a[0] + c.getWidth() && sy >= a[1] && sy < a[1] + c.getHeight()) {
-                c.performClick();
-                return true;
-            }
-        }
-        return true; // dentro de la fila pero entre iconos: no se hace nada
+        return false;
     }
 
     @Override
@@ -858,31 +822,12 @@ public final class MainActivity extends Activity
         lassoButton.setActive(lassoOn && !taskMode);
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
-        cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
         boolean showSel = !taskMode && (lassoOn || selPending);
-        selRow.setVisibility(showSel ? View.VISIBLE : View.GONE);
-        if (showSel) {
-            settingsRow.setVisibility(View.GONE);
-            FrameLayout.LayoutParams sl = (FrameLayout.LayoutParams) selRow.getLayoutParams();
-            int rootW = ((View) selRow.getParent()).getWidth();
-            int left = lassoButton.getLeft() + menuBar.getLeft();
-            int rowW = (int) (5 * 36 * getResources().getDisplayMetrics().density) + 16;
-            if (rootW > 0 && left + rowW > rootW) {
-                left = rootW - rowW;
-            }
-            sl.leftMargin = Math.max(0, left);
-            sl.topMargin = cellPx;
-            selRow.setLayoutParams(sl);
-            selRow.post(new Runnable() {
-                @Override
-                public void run() {
-                    publishSelRect();
-                }
-            });
-            repaintMenuLater(450L);
-        } else {
-            inkView.setUiRect(null);
-        }
+        cancelButton.setVisibility(taskMode || showSel ? View.VISIBLE : View.GONE);
+        int vis = showSel ? View.VISIBLE : View.GONE;
+        selDelete.setVisibility(vis);
+        selMove.setVisibility(vis);
+        selCopy.setVisibility(vis);
     }
 
     private void updateRefreshButtons() {

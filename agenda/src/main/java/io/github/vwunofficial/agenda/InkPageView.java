@@ -284,6 +284,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private volatile boolean keyHeld;
     private volatile String sysDiag = "ning\u00fan evento";
     private volatile String keyDiag = "ninguna tecla";
+    private volatile String keyLog = "";
+    private volatile int hoverEvents;
+    private volatile int hoverWithButton;
+    private volatile int hoverLastButtons;
+    private volatile String lassoClose = "";
     private volatile String penDiag = "Sin datos: toca la hoja con el l\u00e1piz";
     private float lastX;
     private float lastY;
@@ -1021,7 +1026,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Tecla del lapiz (algunos modelos envian el boton como tecla). */
     void noteKey(int code, boolean down) {
-        keyDiag = "c\u00f3digo " + code + (down ? " pulsada" : " soltada");
+        String one = code + (down ? "\u2193" : "\u2191");
+        keyDiag = "c\u00f3digo " + code + (down ? " pulsada" : " soltada") + "\n   \u00faltimas: " + keyLog;
+        keyLog = (one + " " + keyLog).length() > 80 ? one : (one + " " + keyLog).trim();
         if (code >= 308 && code <= 310) {
             keyHeld = down;
         }
@@ -1055,6 +1062,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     public boolean onGenericMotionEvent(MotionEvent e) {
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             noteButtons(e);
+            hoverEvents++;
+            hoverLastButtons = e.getButtonState();
+            if (e.getButtonState() != 0) {
+                hoverWithButton++;
+            }
             lastHoverMs = System.currentTimeMillis();
             menuHoverCount++;
             if (menuNeedsRefresh && e.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) {
@@ -1151,6 +1163,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     private boolean menuPreviewed;
+    private float lassoMinClose;
     private boolean lassoCleaned;
 
     private Rect lassoEvent(ViwoodsInkEvent e) {
@@ -1167,6 +1180,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             lassoLastNs = System.nanoTime();
             menuPreviewed = false;
             lassoCleaned = false;
+            lassoMinClose = Float.MAX_VALUE;
             main.removeCallbacks(showPendingRunnable);
             setDirty(e.x, e.y, e.x, e.y);
         } else if (e.actionType == ViwoodsInkAction.MOVE) {
@@ -1191,6 +1205,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             float dens = getResources().getDisplayMetrics().density;
             if (wiped) {
                 dirty.set(0, 0, getWidth(), getHeight());
+            }
+            if (lassoDist > 200f * dens) {
+                lassoMinClose = Math.min(lassoMinClose,
+                        (float) Math.hypot(e.x - lasso.firstX(), e.y - lasso.firstY()));
             }
             if (!menuPreviewed && lassoPts > 20 && lassoDist > 200f * dens
                     && Math.hypot(e.x - lasso.firstX(), e.y - lasso.firstY()) < 40f * dens) {
@@ -1239,6 +1257,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 menuMode = 0;
                 menuRects.clear();
                 menuKinds.clear();
+                final boolean wasPreviewed = menuPreviewed;
+                final float dens2 = getResources().getDisplayMetrics().density;
+                final float endClose = (float) Math.hypot(e.x - b.firstX(), e.y - b.firstY());
+                lassoClose = "\nmen\u00fa anticipado (lapiz apoyado): " + (wasPreviewed ? "SI" : "NO")
+                        + "\nrecorrido del lazo: " + Math.round(lassoDist / dens2) + " dp (minimo 200)"
+                        + "\nacercamiento minimo al inicio: "
+                        + (lassoMinClose == Float.MAX_VALUE ? "sin datos" : Math.round(lassoMinClose / dens2) + " dp")
+                        + " (maximo 40)\ndistancia al soltar: " + Math.round(endClose / dens2) + " dp";
                 menuPreviewed = false;
                 lassoUpNs = System.nanoTime();
                 final long gapMs = lassoMaxGapMs;
@@ -1252,7 +1278,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 final String base = "puntos del lazo: " + pts + "\npuntos de la hoja: " + total
                         + "\nselecci\u00f3n: " + selMs + " ms\nmayor pausa entre puntos: " + gapMs
                         + " ms\ntrazos elegidos: " + sel.size();
-                lassoDiag = base + "\n(botones a\u00fan no dibujados)";
+                lassoDiag = base + lassoClose + "\n(botones a\u00fan no dibujados)";
                 if (sel.isEmpty()) {
                     // nada dentro: se quita la curva y se avisa
                     main.post(new Runnable() {
@@ -1270,7 +1296,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 } else {
                     // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
-                    lassoDiag = base + "\nselecci\u00f3n lista (men\u00fa junto a la escritura)";
+                    lassoDiag = base + lassoClose + "\nselecci\u00f3n lista (men\u00fa junto a la escritura)";
                     selState();
                     // la curva del lazo se queda a la vista; el menu sale debajo de la seleccion
                     menuMode = 1;

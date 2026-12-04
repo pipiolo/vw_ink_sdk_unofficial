@@ -2294,7 +2294,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             }
             // un toque del lapiz fuera de la hoja (la barra de botones) no es escritura ni lazo:
             // lo atiende Android, y aqui no debe borrar la seleccion ni dejar trazos
-            boolean inside = event.x >= 0 && event.y >= 0 && event.x < getWidth() && event.y < getHeight();
+            boolean inside = event.x >= 0 && event.y >= 0 && event.x < getWidth() && event.y < getHeight()
+                    && !uiHit(event.x, event.y); // la fila de acciones del lazo tambien es de Android
             long nowO = System.currentTimeMillis();
             // el toque nuevo puede llegar sin DOWN (o sin que llegue el UP del toque anterior fuera de la hoja):
             // si pasa un momento sin eventos fuera, se considera un gesto nuevo

@@ -50,6 +50,8 @@ public final class MainActivity extends Activity
     private int barPx;
     private int templateStyle;
     private LinearLayout levelBar;
+    private LinearLayout actionBar;
+    private IconButton selCancel;
     private int levelsFor; // 0 ninguno, 1 boli, 2 resaltador
     private int cellPx;
     private static final int[] PEN_ORDER = {2, 0, 3, 1, 4};
@@ -226,30 +228,39 @@ public final class MainActivity extends Activity
             }
         });
         menuBar.addView(taskButton, barParams(cell));
+        actionBar = new LinearLayout(this);
+        actionBar.setOrientation(LinearLayout.HORIZONTAL);
+        actionBar.setBackground(panel());
+        actionBar.setVisibility(View.GONE);
         selDelete = icon(IconButton.TRASH, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 inkView.lassoAction(IconButton.TRASH);
             }
         });
-        selDelete.setVisibility(View.GONE);
-        menuBar.addView(selDelete, barParams(cell));
+        actionBar.addView(selDelete, iconParams(cell, 0f));
         selMove = icon(IconButton.MOVE, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 inkView.lassoAction(IconButton.MOVE);
             }
         });
-        selMove.setVisibility(View.GONE);
-        menuBar.addView(selMove, barParams(cell));
+        actionBar.addView(selMove, iconParams(cell, 0f));
         selCopy = icon(IconButton.COPY, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 inkView.lassoAction(IconButton.COPY);
             }
         });
-        selCopy.setVisibility(View.GONE);
-        menuBar.addView(selCopy, barParams(cell));
+        actionBar.addView(selCopy, iconParams(cell, 0f));
+        selCancel = icon(IconButton.CROSS, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.cancelPlace();
+                cancelLasso();
+            }
+        });
+        actionBar.addView(selCancel, iconParams(cell, 0f));
         okButton = icon(IconButton.CHECK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -400,6 +411,9 @@ public final class MainActivity extends Activity
         levelBar.setBackground(panel());
         levelBar.setVisibility(View.GONE);
         root.addView(levelBar, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
+        // Fila de acciones del lazo (Borrar, Mover, Copiar, Cancelar): bajo el boton de lazo, como los espesores.
+        root.addView(actionBar, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, cell, Gravity.TOP | Gravity.START));
 
         updateRefreshButtons();
@@ -857,12 +871,34 @@ public final class MainActivity extends Activity
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
         boolean showSel = !taskMode && (lassoOn || sideHold || selPending);
-        cancelButton.setVisibility(taskMode || showSel ? View.VISIBLE : View.GONE);
-        int vis = showSel ? View.VISIBLE : View.GONE;
-        selDelete.setVisibility(vis);
-        selMove.setVisibility(vis);
-        selCopy.setVisibility(vis);
+        cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
+        showActionRow(showSel);
         inkView.setBarMenu(showSel);
+    }
+
+    /** Fila de acciones del lazo bajo el boton de lazo; la barra superior no cambia nunca de forma. */
+    private void showActionRow(boolean show) {
+        if (!show) {
+            if (actionBar.getVisibility() != View.GONE) {
+                actionBar.setVisibility(View.GONE);
+            }
+            inkView.setUiRect(null);
+            return;
+        }
+        int w = cellPx * 4;
+        int rootW = ((View) actionBar.getParent()).getWidth();
+        int left = lassoButton.getLeft() + menuBar.getLeft();
+        if (rootW > 0 && left + w > rootW) {
+            left = rootW - w;
+        }
+        left = Math.max(0, left);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) actionBar.getLayoutParams();
+        lp.leftMargin = left;
+        lp.topMargin = cellPx;
+        actionBar.setLayoutParams(lp);
+        actionBar.setVisibility(View.VISIBLE);
+        // coordenadas de la hoja: empieza justo bajo la barra superior
+        inkView.setUiRect(new android.graphics.Rect(left, 0, left + w, cellPx));
     }
 
     private void updateRefreshButtons() {

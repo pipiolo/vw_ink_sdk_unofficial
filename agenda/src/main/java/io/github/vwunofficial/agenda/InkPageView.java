@@ -1126,6 +1126,18 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 inkSuspended = true;
                 stopInk();
                 invalidate();
+                // la parada de la tinta no es instantanea: se repinta de nuevo cuando ya ha terminado
+                long[] waits = {250L, 700L, 1500L};
+                for (long w : waits) {
+                    postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (inkSuspended) {
+                                invalidate();
+                            }
+                        }
+                    }, w);
+                }
             }
         }
     };

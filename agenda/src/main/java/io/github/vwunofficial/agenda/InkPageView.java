@@ -1172,8 +1172,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     // la seleccion queda guardada; se confirma con los botones de la barra (con el dedo)
                     pendingSel = sel;
                     lassoDiag = base + "\nselecci\u00f3n lista (acciones en la fila del lazo)";
-                    redrawLocked();
-                    Rect ov = drawPendingOverlay();
+                    // la curva del lazo se queda a la vista mientras haya seleccion
                     float[] lp = b.raw();
                     int ln = b.size();
                     float lx0 = Float.MAX_VALUE;
@@ -1188,9 +1187,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     }
                     dirty.set(Math.max(0, (int) lx0 - 6), Math.max(0, (int) ly0 - 6),
                             Math.min(getWidth(), (int) lx1 + 7), Math.min(getHeight(), (int) ly1 + 7));
-                    if (ov != null) {
-                        dirty.union(ov);
-                    }
                 }
             } else {
                 dirty.setEmpty();

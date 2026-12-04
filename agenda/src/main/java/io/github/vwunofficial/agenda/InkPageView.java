@@ -2298,10 +2298,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             long nowO = System.currentTimeMillis();
             // el toque nuevo puede llegar sin DOWN (o sin que llegue el UP del toque anterior fuera de la hoja):
             // si pasa un momento sin eventos fuera, se considera un gesto nuevo
-            boolean needFilter = pendingSel != null || lassoMode || sideHeld || keyHeld || menuMode != 0;
-            if (!needFilter) {
-                outsideGesture = false; // escribiendo, moviendo o pegando: los toques en la hoja no se tocan
-            } else if (event.actionType == ViwoodsInkAction.DOWN || (outsideGesture && nowO - outsideLastMs > 250L)) {
+            // el lugar donde EMPIEZA el gesto (DOWN) se decide siempre, tambien con el lazo apagado:
+            // si no, un toque con el lapiz en el boton de lazo empezaba como escritura y el clic de Android
+            // cambiaba el modo a mitad del gesto, y los MOVE siguientes abrian un lazo sobre la barra
+            if (event.actionType == ViwoodsInkAction.DOWN || (outsideGesture && nowO - outsideLastMs > 250L)) {
                 outsideGesture = !inside;
             }
             if (outsideGesture) {

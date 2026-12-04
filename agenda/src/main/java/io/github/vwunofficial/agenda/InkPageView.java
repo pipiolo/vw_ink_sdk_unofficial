@@ -1567,34 +1567,22 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
-    private boolean placedGesture;
-    private boolean outsideGesture;
-    private long outsideLastMs;
+    private boolean placeFinishPending;
+    private final Rect placeZone = new Rect();
 
     private Rect placeEvent(ViwoodsInkEvent e) {
         dirty.setEmpty();
         if (e.x < 0 || e.y < 0 || e.x >= getWidth() || e.y >= getHeight()) {
             return dirty; // un toque sobre la barra no coloca nada
         }
-        if (!placedGesture && !e.isUpOrCancel() && placeStrokes != null) {
+        if (!e.isUpOrCancel() && placeStrokes != null) {
             // se coloca en el mismo instante en que el lapiz toca: el panel pinta con el lapiz apoyado
             Rect z = placeNow((e.x - offX) / scale, e.y / scale);
-            placedGesture = true;
             if (z != null && !z.isEmpty()) {
                 dirty.set(z);
+                placeZone.set(z);
+                placeFinishPending = true; // al levantar el lapiz se guarda y se repinta la zona
                 controller.requestFlush();
-            }
-        }
-        if (e.isUpOrCancel()) {
-            boolean did = placedGesture;
-            placedGesture = false;
-            if (did) {
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        finishPlace();
-                    }
-                });
             }
         }
         return dirty;
@@ -1881,7 +1869,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                         : "Esa escritura es una tarea y no se mueve");
             }
             actionDone(ok, true);
-            actionRefresh();
+            fullRefresh(areaRestore); // un solo refresco: el siguiente toque ya coloca
         } else if (kind == IconButton.COPY) {
             Task c = copySelection();
             if (c != null) {
@@ -2290,6 +2278,18 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             }
             penDiag = "Herramienta: " + event.toolType + " (2 = l\u00e1piz)\nBot\u00f3n (estado): "
                     + event.buttonState + "\nBot\u00f3n (acci\u00f3n): " + event.actionButton;
+            if (placeFinishPending && event.isUpOrCancel()) {
+                // el toque que coloco el contenido termina: se guarda y se repinta la zona
+                placeFinishPending = false;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        finishPlace();
+                    }
+                });
+                dirty.set(placeZone);
+                return dirty;
+            }
             // un toque del lapiz fuera de la hoja (la barra de botones) no es escritura ni lazo:
             // lo atiende Android, y aqui no debe borrar la seleccion ni dejar trazos
             boolean inside = event.x >= 0 && event.y >= 0 && event.x < getWidth() && event.y < getHeight();

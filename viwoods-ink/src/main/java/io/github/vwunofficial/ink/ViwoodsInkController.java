@@ -322,6 +322,10 @@ public final class ViwoodsInkController {
         if (action == rawAction && (action == MotionEvent.ACTION_HOVER_ENTER
                 || action == MotionEvent.ACTION_HOVER_MOVE
                 || action == MotionEvent.ACTION_HOVER_EXIT)) {
+            try {
+                config.listener.onPenHover(action);
+            } catch (Throwable ignored) {
+            }
             return;
         }
 

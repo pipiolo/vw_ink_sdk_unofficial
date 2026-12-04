@@ -10,6 +10,10 @@ public interface ViwoodsInkListener {
     default void onStrokeEnd(ViwoodsInkEvent event) {
     }
 
+    /** El lapiz esta cerca de la pantalla sin tocarla (HOVER_ENTER / HOVER_MOVE / HOVER_EXIT de Android). */
+    default void onPenHover(int androidAction) {
+    }
+
     default void onRenderResult(ViwoodsInkRenderResult result) {
     }
 

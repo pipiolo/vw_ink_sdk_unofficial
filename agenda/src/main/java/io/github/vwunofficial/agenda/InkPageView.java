@@ -175,7 +175,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 return;
             }
             long now = System.currentTimeMillis();
-            if (now - menuShownMs > 300L && now - lastHoverMs > 350L) {
+            // con eventos de hover: en cuanto callan 0,35 s el lapiz se ha apartado; sin ellos, a los 2,5 s
+            boolean gone = menuHoverCount > 0 ? now - lastHoverMs > 350L : now - menuShownMs > 2500L;
+            if (now - menuShownMs > 300L && gone) {
                 refreshMenuNow("sin se\u00f1al del l\u00e1piz");
             } else {
                 main.postDelayed(this, 100L);
@@ -331,6 +333,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                         .dirtyRectPaddingPx(DIRTY_PAD_PX)
                         .directInputCallbacks(true)
                         .invalidateView(false)
+                        .listener(new io.github.vwunofficial.ink.ViwoodsInkListener() {
+                            @Override
+                            public void onPenHover(int androidAction) {
+                                // lapiz cerca de la pantalla: sirve para saber cuando se aparta
+                                lastHoverMs = System.currentTimeMillis();
+                                menuHoverCount++;
+                            }
+                        })
                         .build(),
                 new ViwoodsInkLogger() {
                     @Override

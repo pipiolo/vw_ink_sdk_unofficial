@@ -658,6 +658,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     private void reload() {
+        resumeInk();
         if (bitmap == null || ref == null) {
             return;
         }
@@ -1086,6 +1087,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         main.post(new Runnable() {
             @Override
             public void run() {
+                if (!has) {
+                    resumeInk();
+                }
                 if (listener != null) {
                     listener.onSelectionState(has);
                 }
@@ -1106,6 +1110,32 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private boolean uiHit(float x, float y) {
         Rect r = uiRect;
         return r != null && r.contains((int) x, (int) y);
+    }
+
+    private volatile boolean inkSuspended;
+    private final Runnable suspendRunnable = new Runnable() {
+        @Override
+        public void run() {
+            boolean go;
+            synchronized (lock) {
+                go = pendingSel != null && menuMode == 1 && !strokeActive && !lassoActive;
+            }
+            if (go && !inkSuspended) {
+                // con la tinta parada el panel pinta la vista con el metodo normal de Android
+                // (el mismo que muestra los dialogos al instante) y el menu sale sin esperar
+                inkSuspended = true;
+                stopInk();
+                invalidate();
+            }
+        }
+    };
+
+    private void resumeInk() {
+        main.removeCallbacks(suspendRunnable);
+        if (inkSuspended) {
+            inkSuspended = false;
+            startInk();
+        }
     }
 
     private boolean menuPreviewed;
@@ -1233,6 +1263,8 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     // la curva del lazo se queda a la vista; el menu sale debajo de la seleccion
                     menuMode = 1;
                     Rect ovUp = drawPendingOverlay();
+                    main.removeCallbacks(suspendRunnable);
+                    main.postDelayed(suspendRunnable, 250L);
                     float[] lp = b.raw();
                     int ln = b.size();
                     float lx0 = Float.MAX_VALUE;
@@ -1763,6 +1795,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
 
     /** Un toque en el menu contextual: ejecuta la accion y el menu desaparece. */
     private boolean menuTap(float x, float y) {
+        boolean used = menuTapInner(x, y);
+        if (used) {
+            resumeInk();
+        }
+        return used;
+    }
+
+    private boolean menuTapInner(float x, float y) {
         int kind = -1;
         int mode;
         synchronized (lock) {
@@ -1927,6 +1967,11 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         // Solo el dedo: el lapiz llega por el canal de tinta y se trata alli.
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             noteButtons(e);
+            if (inkSuspended && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                // tinta parada mientras se ve el menu: un toque del lapiz acciona el menu o lo cierra
+                handleTap(e.getX(), e.getY());
+                resumeInk();
+            }
             return true;
         }
         int action = e.getActionMasked();
@@ -2010,6 +2055,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             return;
         }
         main.removeCallbacks(showPendingRunnable);
+        resumeInk();
         synchronized (lock) {
             pendingSel = null;
         }

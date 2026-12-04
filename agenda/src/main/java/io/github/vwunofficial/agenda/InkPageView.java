@@ -66,6 +66,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         /** Toque de lapiz en (x, y) de la vista; true si cae sobre un control nativo y lo ha pulsado. */
         boolean onUiTap(float x, float y);
 
+        /** Una pulsacion corta del boton lateral del lapiz (sin trazar): alterna el modo lazo. */
+        void onSideButtonClick();
+
         /** Hay (o ya no hay) una seleccion de lazo pendiente: muestra u oculta la fila de acciones. */
         void onSelectionState(boolean has);
 
@@ -1064,6 +1067,15 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     public boolean onGenericMotionEvent(MotionEvent e) {
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             noteButtons(e);
+            boolean sd = (e.getButtonState() & 0x66) != 0;
+            long nowC = System.currentTimeMillis();
+            if (sd && !prevSideDown) {
+                sideDownMs = nowC;
+            } else if (!sd && prevSideDown && penDownMs < sideDownMs && nowC - sideDownMs < 1500L
+                    && listener != null) {
+                listener.onSideButtonClick();
+            }
+            prevSideDown = sd;
             hoverEvents++;
             hoverLastButtons = e.getButtonState();
             if (e.getButtonState() != 0) {
@@ -1165,6 +1177,16 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     private boolean menuPreviewed;
+    private volatile boolean barMenu;
+
+    /** Con el lazo de la barra activo, las acciones salen en la barra superior y no junto a la escritura. */
+    void setBarMenu(boolean on) {
+        barMenu = on;
+    }
+
+    private boolean prevSideDown;
+    private long sideDownMs;
+    private volatile long penDownMs;
     private float lassoMinClose;
     private boolean lassoCleaned;
 
@@ -1212,7 +1234,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 lassoMinClose = Math.min(lassoMinClose,
                         (float) Math.hypot(e.x - lasso.firstX(), e.y - lasso.firstY()));
             }
-            if (!menuPreviewed && lassoPts > 20 && lassoDist > 200f * dens
+            if (!barMenu && !menuPreviewed && lassoPts > 20 && lassoDist > 200f * dens
                     && Math.hypot(e.x - lasso.firstX(), e.y - lasso.firstY()) < 40f * dens) {
                 // el lazo se esta cerrando: el menu se pinta YA, con el lapiz todavia apoyado
                 // (el panel solo repinta de forma fiable mientras el lapiz toca)
@@ -1302,10 +1324,13 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     lassoDiag = base + lassoClose + "\nselecci\u00f3n lista (men\u00fa junto a la escritura)";
                     selState();
                     // la curva del lazo se queda a la vista; el menu sale debajo de la seleccion
-                    menuMode = 1;
-                    Rect ovUp = drawPendingOverlay();
-                    main.removeCallbacks(suspendRunnable);
-                    main.postDelayed(suspendRunnable, 250L);
+                    Rect ovUp = null;
+                    if (!barMenu) {
+                        menuMode = 1;
+                        ovUp = drawPendingOverlay();
+                        main.removeCallbacks(suspendRunnable);
+                        main.postDelayed(suspendRunnable, 250L);
+                    }
                     float[] lp = b.raw();
                     int ln = b.size();
                     float lx0 = Float.MAX_VALUE;
@@ -2172,6 +2197,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             }
             penDiag = "Herramienta: " + event.toolType + " (2 = l\u00e1piz)\nBot\u00f3n (estado): "
                     + event.buttonState + "\nBot\u00f3n (acci\u00f3n): " + event.actionButton;
+            if (event.actionType == ViwoodsInkAction.DOWN) {
+                penDownMs = System.currentTimeMillis();
+            }
             if (event.actionType == ViwoodsInkAction.DOWN || (!strokeActive && !lassoActive)) {
                 int m = toolMode;
                 boolean button = (event.buttonState & 0x66) != 0 || (event.actionButton & 0x66) != 0

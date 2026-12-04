@@ -38,6 +38,9 @@ public final class MainActivity extends Activity
     private LinearLayout menuBar;
     private LinearLayout settingsRow;
     private boolean selPending;
+    private IconButton selDelete;
+    private IconButton selMove;
+    private IconButton selCopy;
     private IconButton autoButton;
     private IconButton modeButton;
     private IconButton lassoButton;
@@ -222,6 +225,30 @@ public final class MainActivity extends Activity
             }
         });
         menuBar.addView(taskButton, barParams(cell));
+        selDelete = icon(IconButton.TRASH, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.lassoAction(IconButton.TRASH);
+            }
+        });
+        selDelete.setVisibility(View.GONE);
+        menuBar.addView(selDelete, barParams(cell));
+        selMove = icon(IconButton.MOVE, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.lassoAction(IconButton.MOVE);
+            }
+        });
+        selMove.setVisibility(View.GONE);
+        menuBar.addView(selMove, barParams(cell));
+        selCopy = icon(IconButton.COPY, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inkView.lassoAction(IconButton.COPY);
+            }
+        });
+        selCopy.setVisibility(View.GONE);
+        menuBar.addView(selCopy, barParams(cell));
         okButton = icon(IconButton.CHECK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -610,6 +637,11 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onSideButtonClick() {
+        setLasso(!(lassoOn && !taskMode), false);
+    }
+
+    @Override
     public boolean onUiTap(float x, float y) {
         return false;
     }
@@ -792,7 +824,13 @@ public final class MainActivity extends Activity
         lassoButton.setActive(lassoOn && !taskMode);
         taskButton.setActive(taskMode);
         okButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
-        cancelButton.setVisibility(taskMode ? View.VISIBLE : View.GONE);
+        boolean showSel = lassoOn && !taskMode;
+        cancelButton.setVisibility(taskMode || showSel ? View.VISIBLE : View.GONE);
+        int vis = showSel ? View.VISIBLE : View.GONE;
+        selDelete.setVisibility(vis);
+        selMove.setVisibility(vis);
+        selCopy.setVisibility(vis);
+        inkView.setBarMenu(showSel);
     }
 
     private void updateRefreshButtons() {

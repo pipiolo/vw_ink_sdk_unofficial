@@ -723,6 +723,13 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onMoveTask(long taskId, int dir) {
+        if (taskStore.move(taskId, dir)) {
+            inkView.refreshPage();
+        }
+    }
+
+    @Override
     public void onReopenTask(long taskId) {
         if (taskStore.setDone(taskId, false)) {
             int last = inkView.doneSheetCount();

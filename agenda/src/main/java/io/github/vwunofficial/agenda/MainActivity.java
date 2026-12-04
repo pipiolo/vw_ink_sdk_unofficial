@@ -637,6 +637,19 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onLassoActionDone(boolean keepPlace) {
+        // misma logica que al crear la tarea: se sale del lazo y se vuelve al boli
+        hideLevels();
+        lassoOn = false;
+        taskMode = false;
+        if (!keepPlace) {
+            inkView.cancelPlace();
+        }
+        inkView.setLassoMode(false);
+        updateLassoButton();
+    }
+
+    @Override
     public void onSideButtonClick() {
         setLasso(!(lassoOn && !taskMode), false);
     }

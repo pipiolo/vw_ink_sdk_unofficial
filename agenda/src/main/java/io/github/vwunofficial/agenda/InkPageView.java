@@ -66,6 +66,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         /** Toque de lapiz en (x, y) de la vista; true si cae sobre un control nativo y lo ha pulsado. */
         boolean onUiTap(float x, float y);
 
+        /** Una accion del lazo de la barra se ha ejecutado: se vuelve al boli (keepPlace: sigue el modo colocar). */
+        void onLassoActionDone(boolean keepPlace);
+
         /** Una pulsacion corta del boton lateral del lapiz (sin trazar): alterna el modo lazo. */
         void onSideButtonClick();
 
@@ -1541,22 +1544,27 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    private boolean placedGesture;
+
     private Rect placeEvent(ViwoodsInkEvent e) {
         dirty.setEmpty();
-        if (e.actionType == ViwoodsInkAction.DOWN || Float.isNaN(placeDownX)) {
-            placeDownX = e.x;
-            placeDownY = e.y;
+        if (!placedGesture && !e.isUpOrCancel() && placeStrokes != null) {
+            // se coloca en el mismo instante en que el lapiz toca: el panel pinta con el lapiz apoyado
+            Rect z = placeNow((e.x - offX) / scale, e.y / scale);
+            placedGesture = true;
+            if (z != null && !z.isEmpty()) {
+                dirty.set(z);
+                controller.requestFlush();
+            }
         }
         if (e.isUpOrCancel()) {
-            final float tx = e.x;
-            final float ty = e.y;
-            boolean tap = Math.hypot(tx - placeDownX, ty - placeDownY) <= tapSlop * 2f;
-            placeDownX = Float.NaN;
-            if (tap) {
+            boolean did = placedGesture;
+            placedGesture = false;
+            if (did) {
                 main.post(new Runnable() {
                     @Override
                     public void run() {
-                        placeAt((tx - offX) / scale, ty / scale);
+                        finishPlace();
                     }
                 });
             }
@@ -1565,11 +1573,19 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     }
 
     /** Deja la escritura (movida o pegada) centrada en el punto, en unidades de pagina. */
+    private boolean placeEmpty;
+
     private void placeAt(float cx, float cy) {
-        boolean empty;
+        if (placeNow(cx, cy) != null) {
+            finishPlace();
+        }
+    }
+
+    /** Coloca el contenido ya (hilo del lapiz o principal). Devuelve la zona a repintar, en la vista. */
+    private Rect placeNow(float cx, float cy) {
         synchronized (lock) {
             if (placeStrokes == null) {
-                return;
+                return null;
             }
             float ox = Math.max(0f, Math.min(pageW - placeW, cx - placeW / 2f));
             float oy = Math.max(0f, Math.min(StrokeRenderer.PAGE_H - placeH, cy - placeH / 2f));
@@ -1598,14 +1614,36 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     }
                 }
             }
+            Rect zone = new Rect();
+            boolean first = true;
+            for (List<Stroke> grp : java.util.Arrays.asList(rs, added)) {
+                for (Stroke st : grp) {
+                    for (int i = 0; i < st.count; i++) {
+                        int x = (int) (st.pts[i * 3] * scale + offX);
+                        int y = (int) (st.pts[i * 3 + 1] * scale);
+                        if (first) {
+                            zone.set(x, y, x + 1, y + 1);
+                            first = false;
+                        } else {
+                            zone.union(x, y);
+                        }
+                    }
+                }
+            }
+            zone.inset(-24, -24);
+            zone.intersect(0, 0, getWidth(), getHeight());
             strokes.addAll(added);
             hist.add(new Object[] {added, rs, ri});
             placeStrokes = null;
             placeOrigin = null;
             redrawLocked();
-            empty = strokes.isEmpty() && checks == 0L;
+            placeEmpty = strokes.isEmpty() && checks == 0L;
+            return zone;
         }
-        if (empty) {
+    }
+
+    private void finishPlace() {
+        if (placeEmpty) {
             dropEmptyPage();
         } else {
             scheduleSave();
@@ -1806,6 +1844,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (n == 0 && listener != null) {
                 listener.onNotice("Esa escritura es una tarea y no se borra");
             }
+            actionDone(n > 0, false);
             actionRefresh();
         } else if (kind == IconButton.MOVE) {
             boolean ok = beginMove();
@@ -1813,6 +1852,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 listener.onNotice(ok ? "Toca con el l\u00e1piz donde quieres dejarlo"
                         : "Esa escritura es una tarea y no se mueve");
             }
+            actionDone(ok, true);
             actionRefresh();
         } else if (kind == IconButton.COPY) {
             Task c = copySelection();
@@ -1824,9 +1864,24 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     listener.onNotice("Copiado. Para pegar, mant\u00e9n el dedo pulsado donde quieras dejarlo");
                 }
             }
+            actionDone(c != null, false);
             actionRefresh();
         }
         selState();
+    }
+
+    private void actionDone(final boolean ok, final boolean keepPlace) {
+        if (!ok) {
+            return;
+        }
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                if (listener != null) {
+                    listener.onLassoActionDone(keepPlace);
+                }
+            }
+        });
     }
 
     /** Refresco tras una accion del lazo: ahora y otra vez a los 1,4 s (el panel ignora a veces el primero). */

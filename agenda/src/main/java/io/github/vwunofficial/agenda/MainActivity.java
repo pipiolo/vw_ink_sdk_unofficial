@@ -571,6 +571,9 @@ public final class MainActivity extends Activity
             if (levelBar.getVisibility() == View.VISIBLE) {
                 levelBar.invalidate();
             }
+            if (selRow.getVisibility() == View.VISIBLE) {
+                selRow.invalidate();
+            }
         }
     };
 
@@ -631,6 +634,41 @@ public final class MainActivity extends Activity
     @Override
     public void onCreateTask() {
         createTaskFromLasso();
+    }
+
+    private void publishSelRect() {
+        if (selRow.getVisibility() != View.VISIBLE) {
+            inkView.setUiRect(null);
+            return;
+        }
+        int[] a = new int[2];
+        int[] b = new int[2];
+        selRow.getLocationOnScreen(a);
+        inkView.getLocationOnScreen(b);
+        int x = a[0] - b[0];
+        int y = a[1] - b[1];
+        inkView.setUiRect(new android.graphics.Rect(x, y, x + selRow.getWidth(), y + selRow.getHeight()));
+    }
+
+    @Override
+    public boolean onUiTap(float x, float y) {
+        if (selRow.getVisibility() != View.VISIBLE) {
+            return false;
+        }
+        int[] b = new int[2];
+        inkView.getLocationOnScreen(b);
+        float sx = x + b[0];
+        float sy = y + b[1];
+        for (int i = 0; i < selRow.getChildCount(); i++) {
+            View c = selRow.getChildAt(i);
+            int[] a = new int[2];
+            c.getLocationOnScreen(a);
+            if (sx >= a[0] && sx < a[0] + c.getWidth() && sy >= a[1] && sy < a[1] + c.getHeight()) {
+                c.performClick();
+                return true;
+            }
+        }
+        return true; // dentro de la fila pero entre iconos: no se hace nada
     }
 
     @Override
@@ -816,6 +854,25 @@ public final class MainActivity extends Activity
         selRow.setVisibility(showSel ? View.VISIBLE : View.GONE);
         if (showSel) {
             settingsRow.setVisibility(View.GONE);
+            FrameLayout.LayoutParams sl = (FrameLayout.LayoutParams) selRow.getLayoutParams();
+            int rootW = ((View) selRow.getParent()).getWidth();
+            int left = lassoButton.getLeft() + menuBar.getLeft();
+            int rowW = (int) (6 * 36 * getResources().getDisplayMetrics().density) + 16;
+            if (rootW > 0 && left + rowW > rootW) {
+                left = rootW - rowW;
+            }
+            sl.leftMargin = Math.max(0, left);
+            sl.topMargin = cellPx;
+            selRow.setLayoutParams(sl);
+            selRow.post(new Runnable() {
+                @Override
+                public void run() {
+                    publishSelRect();
+                }
+            });
+            repaintMenuLater(450L);
+        } else {
+            inkView.setUiRect(null);
         }
     }
 

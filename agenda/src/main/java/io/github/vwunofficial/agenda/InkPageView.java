@@ -63,6 +63,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         /** Mensaje breve para el usuario. */
         void onNotice(String text);
 
+        /** Toque de lapiz en (x, y) de la vista; true si cae sobre un control nativo y lo ha pulsado. */
+        boolean onUiTap(float x, float y);
+
         /** Mueve una tarea del To Do Master tantos puestos (negativo = sube). */
         void onMoveTask(long taskId, int dir);
     }
@@ -1072,6 +1075,18 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    private volatile Rect uiRect;
+
+    /** Zona (coordenadas de la vista) ocupada por la fila de acciones del lazo; null si no esta. */
+    void setUiRect(Rect r) {
+        uiRect = r == null ? null : new Rect(r);
+    }
+
+    private boolean uiHit(float x, float y) {
+        Rect r = uiRect;
+        return r != null && r.contains((int) x, (int) y);
+    }
+
     private Rect lassoEvent(ViwoodsInkEvent e) {
         if (e.actionType == ViwoodsInkAction.DOWN
                 || (e.actionType == ViwoodsInkAction.MOVE && !lassoActive)) {
@@ -1100,7 +1115,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             if (lassoActive && lasso != null) {
                 final StrokeBuilder b = lasso;
                 b.add(e.x, e.y, e.pressure);
-                if (pendingSel != null && b.extent() <= tapSlop) {
+                if (b.extent() <= tapSlop && (pendingSel != null || uiHit(b.firstX(), b.firstY()))) {
                     // un toque con el lapiz sobre los botones de la seleccion
                     final float tx = b.firstX();
                     final float ty = b.firstY();
@@ -1109,6 +1124,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     main.post(new Runnable() {
                         @Override
                         public void run() {
+                            if (listener != null && listener.onUiTap(tx, ty)) {
+                                return;
+                            }
                             handleTap(tx, ty);
                         }
                     });

@@ -176,7 +176,8 @@ final class Hotspot {
     final PageRef target; // null si es una casilla
     final int toggle;     // indice de casilla manual, -1 si no lo es
     final long taskId;    // casilla de una tarea (completarla), -1 si no lo es
-    final int move;       // 0 = no; -1 / +1 = subir / bajar la tarea en el To Do Master
+    final int move;       // 0 = no; -1 / +1 = subir / bajar un puesto; DRAG = fila arrastrable
+    static final int DRAG = 99;
 
     Hotspot(RectF rect, PageRef target, int toggle, long taskId) {
         this.rect = rect;
@@ -1132,6 +1133,7 @@ final class Templates {
                 if (origin != null) {
                     link(48f, top - 10f, ax - 4f, top + 14f, origin);
                 }
+                moveSpot(2f, top - 12f, rx(), top + 20f, t.id, Hotspot.DRAG); // al final: menos prioridad
             } else {
                 if ((checks & (1L << k)) != 0L) {
                     c.drawLine(17f, top + 3f, 22f, top + 9f, chev);

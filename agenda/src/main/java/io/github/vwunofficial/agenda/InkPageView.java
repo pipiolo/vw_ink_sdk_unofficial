@@ -156,6 +156,15 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private final Path menuPath = new Path();
     private final RectF menuOval = new RectF();
     private boolean menuTapDown;
+    // el menu del lazo necesita un refresco cuando el lapiz sale de la pantalla (o a los 3 s)
+    private volatile boolean menuNeedsRefresh;
+    private final Runnable menuFallbackRunnable = new Runnable() {
+        @Override
+        public void run() {
+            refreshMenuNow("por temporizador (3 s)");
+        }
+    };
+
     private float menuDownX;
     private float menuDownY;
     private boolean longFired;
@@ -939,10 +948,35 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     }
 
+    /** Refresco completo del menu del lazo, una sola vez, cuando el lapiz ya no esta sobre el panel. */
+    private void refreshMenuNow(String why) {
+        if (!menuNeedsRefresh) {
+            return;
+        }
+        menuNeedsRefresh = false;
+        main.removeCallbacks(menuFallbackRunnable);
+        boolean show;
+        synchronized (lock) {
+            show = menuMode != 0;
+        }
+        if (show) {
+            refreshDiag = "men\u00fa: refresco " + why;
+            fullRefresh(areaRestore);
+        }
+    }
+
     @Override
     public boolean onGenericMotionEvent(MotionEvent e) {
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             noteButtons(e);
+            if (menuNeedsRefresh && e.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) {
+                main.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshMenuNow("al salir el l\u00e1piz");
+                    }
+                }, 200L);
+            }
         }
         return super.onGenericMotionEvent(e);
     }
@@ -1042,6 +1076,9 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     // se pinta ya, en este mismo evento del lapiz: asi el sistema de tinta lo muestra
                     // sin esperar a otro toque (la curva del lazo desaparece y sale el menu)
                     menuMode = 1;
+                    menuNeedsRefresh = true;
+                    main.removeCallbacks(menuFallbackRunnable);
+                    main.postDelayed(menuFallbackRunnable, 3000L);
                     redrawLocked();
                     Rect ov = drawPendingOverlay();
                     // zona pequena (como el borrador): curva del lazo + seleccion + menu

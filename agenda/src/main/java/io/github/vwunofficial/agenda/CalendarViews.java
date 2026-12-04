@@ -176,12 +176,22 @@ final class Hotspot {
     final PageRef target; // null si es una casilla
     final int toggle;     // indice de casilla manual, -1 si no lo es
     final long taskId;    // casilla de una tarea (completarla), -1 si no lo es
+    final int move;       // 0 = no; -1 / +1 = subir / bajar la tarea en el To Do Master
 
     Hotspot(RectF rect, PageRef target, int toggle, long taskId) {
         this.rect = rect;
         this.target = target;
         this.toggle = toggle;
         this.taskId = taskId;
+        this.move = 0;
+    }
+
+    Hotspot(RectF rect, long taskId, int move) {
+        this.rect = rect;
+        this.target = null;
+        this.toggle = -1;
+        this.taskId = taskId;
+        this.move = move;
     }
 
     boolean contains(float x, float y) {
@@ -437,6 +447,10 @@ final class Templates {
 
     private void toggleSpot(float x0, float y0, float x1, float y1, int index) {
         hs.add(new Hotspot(new RectF(ox + x0 * s, (y0 - HS) * s, ox + x1 * s, (y1 - HS) * s), null, index, -1L));
+    }
+
+    private void moveSpot(float x0, float y0, float x1, float y1, long taskId, int dir) {
+        hs.add(new Hotspot(new RectF(ox + x0 * s, (y0 - HS) * s, ox + x1 * s, (y1 - HS) * s), taskId, dir));
     }
 
     private void taskSpot(float x0, float y0, float x1, float y1, long taskId) {
@@ -1097,12 +1111,26 @@ final class Templates {
             ln(40f, top + 12f, rx(), top + 12f, thin);
             Task t = tasks != null && k < tasks.length ? tasks[k] : null;
             if (t != null) {
-                drawTask(t, 40f, top + 12f, rx() - 44f - DATE_W);
+                float ax = rx() - DATE_W - 34f; // flechas para ordenar a mano
+                drawTask(t, 40f, top + 12f, ax - 44f - 4f);
                 taskDate(t, top + 10f);
                 taskSpot(2f, top - 12f, 46f, top + 20f, t.id);
+                Path up = new Path();
+                up.moveTo(ax + 8f, top + 1f);
+                up.lineTo(ax + 15f, top + 11f);
+                up.lineTo(ax + 1f, top + 11f);
+                Path dn = new Path();
+                dn.moveTo(ax + 1f, top + 13f);
+                dn.lineTo(ax + 15f, top + 13f);
+                dn.lineTo(ax + 8f, top + 23f);
+                fillP.setColor(0xFF000000);
+                c.drawPath(up, fillP);
+                c.drawPath(dn, fillP);
+                moveSpot(ax - 4f, top - 8f, ax + 20f, top + 12f, t.id, -1);
+                moveSpot(ax - 4f, top + 12f, ax + 20f, top + 28f, t.id, 1);
                 PageRef origin = PageRef.fromKey(t.originKey);
                 if (origin != null) {
-                    link(48f, top - 10f, rx() - DATE_W, top + 14f, origin);
+                    link(48f, top - 10f, ax - 4f, top + 14f, origin);
                 }
             } else {
                 if ((checks & (1L << k)) != 0L) {

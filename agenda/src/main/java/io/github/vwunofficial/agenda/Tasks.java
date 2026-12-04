@@ -87,7 +87,7 @@ final class TaskStore {
         load();
     }
 
-    /** Tareas pendientes, de la mas antigua a la mas reciente. */
+    /** Tareas pendientes en el orden elegido (por defecto, de la mas antigua a la mas reciente). */
     synchronized List<Task> pending() {
         List<Task> out = new ArrayList<>();
         for (Task t : tasks) {
@@ -95,15 +95,6 @@ final class TaskStore {
                 out.add(t);
             }
         }
-        Collections.sort(out, new Comparator<Task>() {
-            @Override
-            public int compare(Task a, Task b) {
-                if (a.created != b.created) {
-                    return a.created < b.created ? -1 : 1;
-                }
-                return a.id < b.id ? -1 : (a.id == b.id ? 0 : 1);
-            }
-        });
         return out;
     }
 
@@ -173,6 +164,33 @@ final class TaskStore {
         tasks.add(Task.fromStrokes(id, sel, originKey, id));
         save();
         return id;
+    }
+
+    /** Sube (dir -1) o baja (dir +1) una tarea pendiente un puesto, intercambiandola con su vecina. */
+    synchronized boolean move(long id, int dir) {
+        int i = -1;
+        for (int k = 0; k < tasks.size(); k++) {
+            if (tasks.get(k).id == id && !tasks.get(k).done) {
+                i = k;
+                break;
+            }
+        }
+        if (i < 0) {
+            return false;
+        }
+        int step = dir < 0 ? -1 : 1;
+        int j = i + step;
+        while (j >= 0 && j < tasks.size() && tasks.get(j).done) {
+            j += step;
+        }
+        if (j < 0 || j >= tasks.size()) {
+            return false;
+        }
+        Task t = tasks.get(i);
+        tasks.set(i, tasks.get(j));
+        tasks.set(j, t);
+        save();
+        return true;
     }
 
     synchronized boolean setDone(long id, boolean done) {

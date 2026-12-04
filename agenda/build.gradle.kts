@@ -23,7 +23,10 @@ android {
         minSdk = 26
         targetSdk = 30
         versionCode = 1
-        versionName = "0.1.0"
+        // la version incluye la rama y el commit (en GitHub Actions) para saber que APK se esta usando
+        val ref = (System.getenv("GITHUB_REF_NAME") ?: "local").replace(Regex("[^A-Za-z0-9._/-]"), "")
+        val sha = (System.getenv("GITHUB_SHA") ?: "").take(7)
+        versionName = "0.1.0 " + ref + (if (sha.isNotEmpty()) " @" + sha else "")
     }
 
     signingConfigs {

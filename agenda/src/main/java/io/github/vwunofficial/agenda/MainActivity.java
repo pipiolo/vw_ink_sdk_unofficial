@@ -317,7 +317,7 @@ public final class MainActivity extends Activity
                 inkView.stopInk();
                 new AlertDialog.Builder(MainActivity.this)
                         .setTitle("Último evento del lápiz")
-                        .setMessage(inkView.penDiagnostics())
+                        .setMessage("Versi\u00f3n: " + appVersion() + "\n\n" + inkView.penDiagnostics())
                         .setPositiveButton("Cerrar", null)
                         .setOnDismissListener(new DialogInterface.OnDismissListener() {
                             @Override
@@ -432,6 +432,10 @@ public final class MainActivity extends Activity
         super.onResume();
         hideSystemUi();
         resumed = true;
+        if (!versionShown) {
+            versionShown = true;
+            Toast.makeText(this, "Versi\u00f3n " + appVersion(), Toast.LENGTH_LONG).show();
+        }
         show(current);
         scheduleClockTick();
     }
@@ -752,6 +756,16 @@ public final class MainActivity extends Activity
             } else {
                 inkView.refreshPage();
             }
+        }
+    }
+
+    private boolean versionShown;
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
         }
     }
 

@@ -165,6 +165,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
     };
     private volatile long menuShownMs;
+    private volatile int menuHoverCount;
     private volatile long lastHoverMs;
     // el lapiz esta fuera cuando dejan de llegar eventos de hover: entonces se refresca
     private final Runnable menuWatchRunnable = new Runnable() {
@@ -978,7 +979,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             show = menuMode != 0;
         }
         if (show) {
-            refreshDiag = "men\u00fa: refresco " + why;
+            refreshDiag = "men\u00fa: refresco " + why + " a los "
+                    + (System.currentTimeMillis() - menuShownMs) + " ms; eventos de lapiz cerca: "
+                    + menuHoverCount + "; \u00faltimo hace "
+                    + (System.currentTimeMillis() - lastHoverMs) + " ms";
             fullRefresh(areaRestore);
         }
     }
@@ -988,6 +992,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (e.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) {
             noteButtons(e);
             lastHoverMs = System.currentTimeMillis();
+            menuHoverCount++;
             if (menuNeedsRefresh && e.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) {
                 main.postDelayed(new Runnable() {
                     @Override
@@ -1097,6 +1102,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     menuMode = 1;
                     menuNeedsRefresh = true;
                     menuShownMs = System.currentTimeMillis();
+                    menuHoverCount = 0;
                     lastHoverMs = menuShownMs;
                     main.removeCallbacks(menuFallbackRunnable);
                     main.postDelayed(menuFallbackRunnable, 6000L);
@@ -1726,6 +1732,14 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         }
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            if (menuNeedsRefresh) {
+                main.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshMenuNow("al tocar con el dedo");
+                    }
+                }, 150L);
+            }
             longFired = false;
             main.removeCallbacks(longPressRunnable);
             if (clip != null) {

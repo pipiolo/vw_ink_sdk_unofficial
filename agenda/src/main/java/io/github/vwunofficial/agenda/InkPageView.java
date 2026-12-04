@@ -1043,10 +1043,25 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     // sin esperar a otro toque (la curva del lazo desaparece y sale el menu)
                     menuMode = 1;
                     redrawLocked();
-                    drawPendingOverlay();
-                    dirty.set(0, 0, getWidth(), getHeight());
-                    // y, cuando la sesion de tinta del lazo ya ha terminado, se refresca la zona (por si el panel no lo pinto)
-                    main.postDelayed(showMenuRunnable, 700L);
+                    Rect ov = drawPendingOverlay();
+                    // zona pequena (como el borrador): curva del lazo + seleccion + menu
+                    float[] lp = b.raw();
+                    int ln = b.size();
+                    float lx0 = Float.MAX_VALUE;
+                    float ly0 = Float.MAX_VALUE;
+                    float lx1 = -Float.MAX_VALUE;
+                    float ly1 = -Float.MAX_VALUE;
+                    for (int i = 0; i < ln; i++) {
+                        lx0 = Math.min(lx0, lp[i * 3]);
+                        lx1 = Math.max(lx1, lp[i * 3]);
+                        ly0 = Math.min(ly0, lp[i * 3 + 1]);
+                        ly1 = Math.max(ly1, lp[i * 3 + 1]);
+                    }
+                    dirty.set(Math.max(0, (int) lx0 - 6), Math.max(0, (int) ly0 - 6),
+                            Math.min(getWidth(), (int) lx1 + 7), Math.min(getHeight(), (int) ly1 + 7));
+                    if (ov != null) {
+                        dirty.union(ov);
+                    }
                 }
             } else {
                 dirty.setEmpty();

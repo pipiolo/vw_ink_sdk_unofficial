@@ -598,7 +598,24 @@ public final class MainActivity extends Activity
             Toast.makeText(this, "Haz primero un lazo alrededor de lo escrito", Toast.LENGTH_SHORT).show();
             return;
         }
+        boolean inList = false;
+        if (Templates.styleUsesTasks(templateStyle)) {
+            float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
+            for (Stroke st : sel) {
+                for (int i = 0; i < st.count; i++) {
+                    x0 = Math.min(x0, st.pts[i * 3]);
+                    x1 = Math.max(x1, st.pts[i * 3]);
+                    y0 = Math.min(y0, st.pts[i * 3 + 1]);
+                    y1 = Math.max(y1, st.pts[i * 3 + 1]);
+                }
+            }
+            inList = Templates.inTaskList(current.kind, x0, y0, x1, y1);
+        }
+        // escrita en la lista: se conserva el origen (enlace y estrella en su fila) y se quita la escritura suelta
         taskStore.add(sel, current.key());
+        if (inList) {
+            inkView.removeStrokes(sel);
+        }
         if (Templates.styleUsesTasks(templateStyle)) {
             inkView.refreshPage();
         } else {

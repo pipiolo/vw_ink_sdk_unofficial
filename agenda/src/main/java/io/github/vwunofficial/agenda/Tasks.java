@@ -166,29 +166,33 @@ final class TaskStore {
         return id;
     }
 
-    /** Sube (dir -1) o baja (dir +1) una tarea pendiente un puesto, intercambiandola con su vecina. */
-    synchronized boolean move(long id, int dir) {
-        int i = -1;
+    /** Mueve una tarea pendiente "steps" puestos (negativo sube, positivo baja) entre las pendientes. */
+    synchronized boolean move(long id, int steps) {
+        List<Integer> slots = new ArrayList<>();
+        List<Task> order = new ArrayList<>();
+        int p = -1;
         for (int k = 0; k < tasks.size(); k++) {
-            if (tasks.get(k).id == id && !tasks.get(k).done) {
-                i = k;
-                break;
+            Task t = tasks.get(k);
+            if (!t.done) {
+                if (t.id == id) {
+                    p = order.size();
+                }
+                slots.add(k);
+                order.add(t);
             }
         }
-        if (i < 0) {
+        if (p < 0 || steps == 0) {
             return false;
         }
-        int step = dir < 0 ? -1 : 1;
-        int j = i + step;
-        while (j >= 0 && j < tasks.size() && tasks.get(j).done) {
-            j += step;
-        }
-        if (j < 0 || j >= tasks.size()) {
+        int q = Math.max(0, Math.min(order.size() - 1, p + steps));
+        if (q == p) {
             return false;
         }
-        Task t = tasks.get(i);
-        tasks.set(i, tasks.get(j));
-        tasks.set(j, t);
+        Task t = order.remove(p);
+        order.add(q, t);
+        for (int i = 0; i < slots.size(); i++) {
+            tasks.set(slots.get(i), order.get(i));
+        }
         save();
         return true;
     }

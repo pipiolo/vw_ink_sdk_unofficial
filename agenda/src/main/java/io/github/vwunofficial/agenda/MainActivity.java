@@ -256,8 +256,7 @@ public final class MainActivity extends Activity
         selCancel = icon(IconButton.CROSS, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                inkView.cancelPlace();
-                cancelLasso();
+                cancelAndPen();
             }
         });
         actionBar.addView(selCancel, iconParams(cell, 0f));
@@ -272,8 +271,7 @@ public final class MainActivity extends Activity
         cancelButton = icon(IconButton.CROSS, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                inkView.cancelPlace();
-                cancelLasso();
+                cancelAndPen();
             }
         });
         cancelButton.setVisibility(View.GONE);
@@ -731,9 +729,13 @@ public final class MainActivity extends Activity
         inkView.fullRefresh(restoreMode);
     }
 
-    private void cancelLasso() {
-        inkView.takePending();
-        inkView.fullRefresh(restoreMode);
+    /** La X: descarta lo pendiente (seleccion, mover/pegar) y vuelve al boli, como las demas acciones. */
+    private void cancelAndPen() {
+        boolean had = inkView.hasPending();
+        setLasso(false, false); // cancela lo pendiente, descarta la seleccion y refresca si la habia
+        if (!had) {
+            inkView.fullRefresh(restoreMode);
+        }
     }
 
     /** Aplica la herramienta, los espesores y el borrador, y los guarda. */

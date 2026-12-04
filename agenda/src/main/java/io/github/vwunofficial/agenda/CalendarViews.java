@@ -272,11 +272,21 @@ final class Templates {
      * @param tasks    tareas que caen en cada fila de esta hoja del To Do (null = ninguna)
      */
     /** Estilos de las hojas de dia y semana (ano, mes y To Do no cambian). */
-    static final String[] STYLE_NAMES = {"Cl\u00e1sica", "Horario", "L\u00edneas libres", "Prioridades"};
+    static final String[] STYLE_NAMES = {"Cl\u00e1sica", "Horario", "L\u00edneas libres", "Prioridades",
+            "Tareas"};
     private int style;
 
     void setStyle(int st) {
         style = st >= 0 && st < STYLE_NAMES.length ? st : 0;
+    }
+
+    /** El estilo "Tareas" lista en dia y semana las tareas pendientes del To Do Master. */
+    static boolean styleUsesTasks(int st) {
+        return st == 4;
+    }
+
+    int style() {
+        return style;
     }
 
     List<Hotspot> draw(Canvas canvas, int w, int h, PageRef ref, LocalDate ctx, int lastTodo,
@@ -311,6 +321,9 @@ final class Templates {
                     case 3:
                         weekPrioridades(ref, checks);
                         break;
+                    case 4:
+                        weekTareas(ref, tasks);
+                        break;
                     default:
                         week(ref);
                         break;
@@ -326,6 +339,9 @@ final class Templates {
                         break;
                     case 3:
                         dayPrioridades(ref, checks);
+                        break;
+                    case 4:
+                        dayTareas(ref, tasks);
                         break;
                     default:
                         day(ref);
@@ -925,6 +941,108 @@ final class Templates {
         ln(14f, top + band * 7, rxx, top + band * 7, box);
     }
 
+    // ------------------------------------------------------------------ estilo "Tareas"
+
+    /** Fila de una tarea pendiente apoyada en la linea j de la rejilla: casilla, escritura, fecha. */
+    private void taskLine(Task t, float x0, float x1, int j, float dateW) {
+        float y = gridY(j);
+        hline(x0 + 24f, x1, y);
+        rc(x0, y - 18f, x0 + 18f, y, box);
+        if (t == null) {
+            return;
+        }
+        drawTask(t, x0 + 28f, y - 3f, x1 - dateW - (x0 + 28f), 30f);
+        taskDate(t, x1 - 2f, y - 3f);
+        taskSpot(x0 - 8f, y - 30f, x0 + 34f, y + 1f, t.id);
+        PageRef origin = PageRef.fromKey(t.originKey);
+        if (origin != null) {
+            link(x0 + 36f, y - 30f, x1 - dateW, y, origin);
+        }
+    }
+
+    /** Dia con las tareas pendientes del To Do Master (las mas antiguas primero). */
+    private void dayTareas(PageRef ref, Task[] tasks) {
+        LocalDate d = ref.date;
+        float rxx = rx();
+        dayHeader(d);
+        labelBox(14f, 108f, 156f, 127f, "HORARIO");
+        for (int i = 0; i < 12; i++) {
+            ln(14f, gridY(2 * i), 156f, gridY(2 * i), box);
+            hline(14f, 156f, gridY(2 * i + 1));
+            text(String.format(ES, "%02d", 7 + i), 15f, gridY(2 * i) + 20f, 13f, false,
+                    Paint.Align.LEFT, Color.BLACK);
+        }
+        ln(14f, gridY(24), 156f, gridY(24), box);
+        markNow(d, 145f);
+
+        labelBox(172f, 108f, rxx, 127f, "OBJETIVOS DEL DIA");
+        for (int k = 0; k < 3; k++) {
+            text((k + 1) + ".", 173f, gridY(k + 1) - 5f, 11f, false, Paint.Align.LEFT,
+                    Color.BLACK);
+            hline(192f, rxx, gridY(k + 1));
+        }
+        int rows = 11;
+        int n = tasks == null ? 0 : tasks.length;
+        labelBox(172f, gridY(4), rxx, gridY(4) + 19f, "TO DO MASTER - PENDIENTES");
+        if (n > rows) {
+            text("+ " + (n - rows) + " m\u00e1s  >", rxx - 8f, gridY(4) + 13f, 10f, false,
+                    Paint.Align.RIGHT, Color.BLACK);
+            link(rxx - 90f, gridY(4), rxx, gridY(4) + 19f, PageRef.todo(1));
+        }
+        for (int r = 0; r < rows; r++) {
+            taskLine(r < n ? tasks[r] : null, 173f, rxx, 6 + r, 56f);
+        }
+        labelBox(172f, gridY(17), rxx, gridY(17) + 19f, "NOTAS RAPIDAS");
+        for (int j = 19; gridY(j) <= 886f; j++) {
+            hline(172f, rxx, gridY(j));
+        }
+    }
+
+    /** Semana: a la izquierda las tareas pendientes, a la derecha los siete dias y notas. */
+    private void weekTareas(PageRef ref, Task[] tasks) {
+        weekHeader(ref);
+        LocalDate mon = ref.date;
+        float rxx = rx();
+        float lx1 = 252f;
+        float rx0 = 266f;
+        int n = tasks == null ? 0 : tasks.length;
+        int rows = 23;
+        labelBox(14f, 108f, lx1, 127f, "TO DO MASTER");
+        text(n > rows ? "+ " + (n - rows) + " m\u00e1s  >" : n + " pendientes", lx1 - 8f, 108f + 13f,
+                10f, false, Paint.Align.RIGHT, Color.BLACK);
+        if (n > rows) {
+            link(lx1 - 90f, 108f, lx1, 127f, PageRef.todo(1));
+        }
+        for (int r = 0; r < rows; r++) {
+            taskLine(r < n ? tasks[r] : null, 14f, lx1, 1 + r, 54f);
+        }
+        labelBox(rx0, 108f, rxx, 127f, "AGENDA DE LA SEMANA");
+        for (int k = 0; k < 8; k++) {
+            float y0 = gridY(3 * k);
+            ln(rx0, y0, rxx, y0, box);
+            float y1 = gridY(3 * k + 3);
+            if (k < 7) {
+                LocalDate day = mon.plusDays(k);
+                boolean now = isToday(day);
+                if (now) {
+                    rc(rx0, y0, rx0 + 56f, y1, fillP);
+                }
+                int fg = now ? Color.WHITE : Color.BLACK;
+                text(DIA[k].substring(0, 3).toUpperCase(ES), rx0 + 28f, y0 + 30f, 11.5f, true,
+                        Paint.Align.CENTER, fg);
+                text(String.valueOf(day.getDayOfMonth()), rx0 + 28f, y0 + 68f, 24f, false,
+                        Paint.Align.CENTER, fg);
+                link(rx0, y0, rx0 + 56f, y1, PageRef.day(day));
+            } else {
+                text("NOTAS", rx0 + 28f, y0 + 30f, 11.5f, true, Paint.Align.CENTER, Color.BLACK);
+            }
+            ln(rx0 + 56f, y0, rx0 + 56f, y1, box);
+            hline(rx0 + 64f, rxx, gridY(3 * k + 1));
+            hline(rx0 + 64f, rxx, gridY(3 * k + 2));
+        }
+        ln(rx0, gridY(24), rxx, gridY(24), box);
+    }
+
     // ------------------------------------------------------------------ notas
 
     private void notes(PageRef ref) {
@@ -1002,6 +1120,10 @@ final class Templates {
 
     /** Fecha de creacion de la tarea, a la derecha de la fila (dd/MM/yy). */
     private void taskDate(Task t, float baseline) {
+        taskDate(t, rx() - 2f, baseline);
+    }
+
+    private void taskDate(Task t, float xRight, float baseline) {
         if (t.created <= 0L) {
             return;
         }
@@ -1009,12 +1131,16 @@ final class Templates {
                 .atZone(java.time.ZoneId.systemDefault()).toLocalDate();
         String str = String.format(java.util.Locale.ROOT, "%02d/%02d/%02d",
                 d.getDayOfMonth(), d.getMonthValue(), d.getYear() % 100);
-        text(str, rx() - 2f, baseline, 11f, false, Paint.Align.RIGHT, GRAY);
+        text(str, xRight, baseline, 11f, false, Paint.Align.RIGHT, GRAY);
     }
 
     /** Dibuja la escritura de una tarea en una fila: apoyada en la linea y reducida si no cabe. */
     private void drawTask(Task t, float x0, float baseline, float maxW) {
-        float sc = Math.min(1.25f, Math.min(maxW / t.w, 37f / t.h));
+        drawTask(t, x0, baseline, maxW, 37f);
+    }
+
+    private void drawTask(Task t, float x0, float baseline, float maxW, float maxH) {
+        float sc = Math.min(1.25f, Math.min(maxW / t.w, maxH / t.h));
         float y0 = baseline - t.h * sc;
         float wf = Math.max(0.75f, sc);
         for (Stroke st : t.strokes) {

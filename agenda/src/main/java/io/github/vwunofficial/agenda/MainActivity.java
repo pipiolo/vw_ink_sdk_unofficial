@@ -37,6 +37,8 @@ public final class MainActivity extends Activity
     private IconButton clearButton;
     private LinearLayout menuBar;
     private LinearLayout settingsRow;
+    private FrameLayout rootLayout;
+    private LinearLayout ctxMenu;
     private IconButton autoButton;
     private IconButton modeButton;
     private IconButton lassoButton;
@@ -103,6 +105,7 @@ public final class MainActivity extends Activity
 
         // La hoja ocupa toda la pantalla; el menu y el tirador flotan encima.
         FrameLayout root = new FrameLayout(this);
+        rootLayout = root;
         root.setBackgroundColor(Color.WHITE);
 
         inkView = new InkPageView(this, store, taskStore);
@@ -591,6 +594,47 @@ public final class MainActivity extends Activity
             return;
         }
         // Con seleccion, se confirma con los botones de la barra del lazo.
+    }
+
+    /** Menu contextual del lazo como vista nativa: iconos pequenos junto a la seleccion. */
+    @Override
+    public void onMenuShow(int[] kinds, float[] r) {
+        onMenuHide();
+        if (kinds.length == 0) {
+            return;
+        }
+        float d = getResources().getDisplayMetrics().density;
+        int pad = (int) (4 * d);
+        ctxMenu = new LinearLayout(this);
+        ctxMenu.setOrientation(LinearLayout.HORIZONTAL);
+        ctxMenu.setBackground(panel());
+        ctxMenu.setPadding(pad, pad, pad, pad);
+        for (int i = 0; i < kinds.length; i++) {
+            final int kind = kinds[i];
+            IconButton b = icon(kind, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    inkView.menuAction(kind);
+                }
+            });
+            int w = Math.round(r[i * 4 + 2] - r[i * 4]);
+            int h = Math.round(r[i * 4 + 3] - r[i * 4 + 1]);
+            ctxMenu.addView(b, new LinearLayout.LayoutParams(w, h));
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        lp.leftMargin = inkView.getLeft() + Math.round(r[0]) - pad;
+        lp.topMargin = inkView.getTop() + Math.round(r[1]) - pad;
+        rootLayout.addView(ctxMenu, lp);
+    }
+
+    @Override
+    public void onMenuHide() {
+        if (ctxMenu != null) {
+            rootLayout.removeView(ctxMenu);
+            ctxMenu = null;
+        }
     }
 
     @Override

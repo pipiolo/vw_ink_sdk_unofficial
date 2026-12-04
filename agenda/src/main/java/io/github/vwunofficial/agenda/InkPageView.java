@@ -60,6 +60,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         /** Menu contextual del lazo: crear tarea con la seleccion (la toma con takePending). */
         void onCreateTask();
 
+        /** Hay un menu contextual que mostrar: iconos y sus rectangulos (l, t, r, b por icono) en pixeles de la vista. */
+        void onMenuShow(int[] kinds, float[] rects);
+
+        /** El menu contextual ya no se muestra. */
+        void onMenuHide();
+
         /** Mensaje breve para el usuario. */
         void onNotice(String text);
 
@@ -591,6 +597,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             strokeActive = false;
             pendingSel = null;
             menuMode = 0;
+            hideMenuView();
             menuRects.clear();
             menuKinds.clear();
             if (placeOrigin != null) { // un "mover" no sobrevive al cambio de hoja; un "pegar" si
@@ -1006,6 +1013,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 lasso = null;
                 pendingSel = null;
                 menuMode = 0;
+            hideMenuView();
                 menuRects.clear();
                 menuKinds.clear();
                 lassoUpNs = System.nanoTime();
@@ -1045,8 +1053,6 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                     redrawLocked();
                     drawPendingOverlay();
                     dirty.set(0, 0, getWidth(), getHeight());
-                    // y, cuando la sesion de tinta del lazo ya ha terminado, se refresca la zona (por si el panel no lo pinto)
-                    main.postDelayed(showMenuRunnable, 700L);
                 }
             } else {
                 dirty.setEmpty();
@@ -1374,6 +1380,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             }
             pendingSel = null;
             menuMode = 0;
+            hideMenuView();
             redrawLocked();
         }
         pushFullRefresh();
@@ -1442,16 +1449,29 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         if (y0 + h > bitmap.getHeight() - 6f) {
             y0 = Math.max(6f, minY - h - 14f);
         }
-        menuFill.setColor(Color.WHITE);
-        bitmapCanvas.drawRoundRect(x0, y0, x0 + w, y0 + h, 8f * d, 8f * d, menuFill);
-        bitmapCanvas.drawRoundRect(x0, y0, x0 + w, y0 + h, 8f * d, 8f * d, menuLine);
-        menuFill.setColor(Color.BLACK);
         for (int i = 0; i < n; i++) {
             float bx = x0 + pad + i * bs;
             menuRects.add(new RectF(bx, y0 + pad, bx + bs, y0 + pad + bs));
-            IconButton.drawIcon(bitmapCanvas, menuKinds.get(i), bx + bs / 2f, y0 + pad + bs / 2f,
-                    bs * 0.3f, d, menuLine, menuFill, menuPath, menuOval, -1, 0, false, false);
         }
+        // el menu se muestra como vista nativa de Android (el panel la refresca solo), no en el bitmap
+        final int[] ks = new int[n];
+        final float[] rs = new float[n * 4];
+        for (int i = 0; i < n; i++) {
+            ks[i] = menuKinds.get(i);
+            RectF r = menuRects.get(i);
+            rs[i * 4] = r.left;
+            rs[i * 4 + 1] = r.top;
+            rs[i * 4 + 2] = r.right;
+            rs[i * 4 + 3] = r.bottom;
+        }
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                if (listener != null) {
+                    listener.onMenuShow(ks, rs);
+                }
+            }
+        });
         return new Rect(Math.max(0, (int) Math.min(minX - 12f, x0) - 2),
                 Math.max(0, (int) Math.min(minY - 12f, y0) - 2),
                 Math.min(bitmap.getWidth(), (int) Math.max(maxX + 12f, x0 + w) + 2),
@@ -1469,10 +1489,22 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
         return -1;
     }
 
+    private void hideMenuView() {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                if (listener != null) {
+                    listener.onMenuHide();
+                }
+            }
+        });
+    }
+
     /** Cierra el menu contextual y repinta (hilo principal). */
     private void closeMenu() {
         synchronized (lock) {
             menuMode = 0;
+            hideMenuView();
             menuRects.clear();
             menuKinds.clear();
             pendingSel = null;
@@ -1499,6 +1531,12 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             closeMenu(); // un toque fuera: se cierra
             return true;
         }
+        menuAction(kind);
+        return true;
+    }
+
+    /** Ejecuta la accion de un icono del menu contextual (hilo principal). */
+    void menuAction(int kind) {
         if (kind == IconButton.PASTE) {
             float px;
             float py;
@@ -1506,6 +1544,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 px = pasteX;
                 py = pasteY;
                 menuMode = 0;
+            hideMenuView();
                 menuRects.clear();
                 menuKinds.clear();
                 if (clip != null) {
@@ -1516,46 +1555,50 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 }
             }
             placeAt((px - offX) / scale, py / scale);
-            return true;
+            return;
         }
         if (kind == IconButton.TASK) {
             synchronized (lock) {
                 menuMode = 0;
+            hideMenuView();
                 menuRects.clear();
                 menuKinds.clear();
             }
             if (listener != null) {
                 listener.onCreateTask();
             }
-            return true;
+            return;
         }
         if (kind == IconButton.TRASH) {
             int n = deleteSelection();
             synchronized (lock) {
                 menuMode = 0;
+            hideMenuView();
             }
             if (n == 0 && listener != null) {
                 listener.onNotice("Esa escritura es una tarea y no se borra");
             }
             fullRefresh(areaRestore);
-            return true;
+            return;
         }
         if (kind == IconButton.MOVE) {
             boolean ok = beginMove();
             synchronized (lock) {
                 menuMode = 0;
+            hideMenuView();
             }
             if (listener != null) {
                 listener.onNotice(ok ? "Toca con el l\u00e1piz donde quieres dejarlo"
                         : "Esa escritura es una tarea y no se mueve");
             }
             fullRefresh(areaRestore);
-            return true;
+            return;
         }
         if (kind == IconButton.COPY) {
             Task c = copySelection();
             synchronized (lock) {
                 menuMode = 0;
+            hideMenuView();
                 if (c != null) {
                     clip = c;
                 }
@@ -1564,10 +1607,10 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
                 listener.onNotice("Copiado. Para pegar: toque largo con el dedo en un hueco");
             }
             fullRefresh(areaRestore);
-            return true;
+            return;
         }
         closeMenu(); // cancelar
-        return true;
+        return;
     }
 
     // ------------------------------------------------------------------ toques (vinculos)
@@ -1837,6 +1880,7 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
             boolean draw = ref != null && ref.inkable();
             if (event.actionType == ViwoodsInkAction.DOWN && (menuMode != 0 || pendingSel != null)) {
                 menuMode = 0;
+            hideMenuView();
                 pendingSel = null;
                 menuRects.clear();
                 menuKinds.clear();

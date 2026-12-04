@@ -1797,7 +1797,15 @@ final class InkPageView extends View implements ViwoodsBitmapProvider, ViwoodsIn
     private boolean menuTap(float x, float y) {
         boolean used = menuTapInner(x, y);
         if (used) {
-            resumeInk();
+            // con la tinta aun parada, Android pinta el cambio al instante; la tinta vuelve despues
+            invalidate();
+            main.removeCallbacks(suspendRunnable);
+            main.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    resumeInk();
+                }
+            }, 500L);
         }
         return used;
     }
